@@ -40,7 +40,22 @@ could approve a new order and break the worst-case inventory bound
 Over-counting a filled order is safe; under-counting a live one is not. The same rule
 was applied to the emergency-flatten path. Test: `test_rejected_cancel_still_counts_toward_exposure`.
 
-## 3. Jump-inflated volatility (modelling weakness, partially effective)
+## 3. "Trade-through bounds" (plausible idea, rejected by measurement)
+
+**What the AI proposed.** After a value jump the resting book is stale, so the AI suggested
+using sweeps as information: if aggressive buys traded up to price P in one step, treat P as
+a lower bound on fair value for 15 steps.
+
+**Result on training seeds.** Solo PnL 11.7k → 9.8k, arena Sharpe 6.4 → 3.3, drawdown nearly
+doubled. **Diagnosis:** noise traders also sweep (marketable limits with slippage), and the
+largest traded price over-shoots value by up to the slippage. The bound dragged fair value
+to the far touch, so the agent bought high and sold low. The logic only holds for informed
+sweepers, and they cannot be told apart from noise on an anonymous tape.
+
+**Fix.** Removed entirely instead of tuning thresholds until it looked good on this
+simulator, which would be exactly the over-fitting the challenge disqualifies.
+
+## 4. Jump-inflated volatility (modelling weakness, partially effective)
 
 The first version used a plain EWMA of squared mid changes. A single 15-tick jump inflated σ,
 and with it the GLFT spread, for around 20 steps. The AI's first hypothesis was that this caused

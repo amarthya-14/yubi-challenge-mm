@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 
 from yubimm.agent.base import Agent, Gateway
-from yubimm.agent.estimators import VolEstimator
+from yubimm.agent.estimators import VolEstimator, external_levels
 from yubimm.agent.order_manager import OrderManager, Quote
 from yubimm.agent.quoting import avellaneda_stoikov
 from yubimm.agent.risk import RiskGate, RiskLimits
@@ -75,4 +75,36 @@ class AvellanedaStoikovMM(Agent):
             ask = max(ask, view.best_bid + 1)
         desired = {Side.BUY: Quote(bid, self.size) if bid < ask else None,
                    Side.SELL: Quote(ask, self.size) if bid < ask else None}
+        self.om.reconcile(gw, view.my_orders, desired, self.gate, view.position, m)
+
+
+class PennyJumper(Agent):
+    """Predatory competitor: always steps one tick in front of the best quote to steal flow.
+
+    This is the standard way to beat a competitive quoter. It exists to check that
+    Sentinel's break-even floor stops a race to zero spread instead of joining it.
+    """
+
+    def __init__(self, name: str = "penny", size: int = 5, min_spread: int = 2,
+                 limits: RiskLimits | None = None) -> None:
+        self.name = name
+        self.size = size
+        self.min_spread = min_spread
+        self.gate = RiskGate(limits or RiskLimits())
+        self.om = OrderManager()
+        self._mid: float | None = None
+
+    def on_step(self, view: MarketView, gw: Gateway) -> None:
+        bids = external_levels(view.bids, view.my_orders, Side.BUY)
+        asks = external_levels(view.asks, view.my_orders, Side.SELL)
+        if not bids or not asks:
+            return
+        bb, ba = bids[0].price, asks[0].price
+        bid, ask = bb + 1, ba - 1
+        if ask - bid < self.min_spread:
+            bid, ask = bb, ba
+        m = (bb + ba) / 2
+        skew = round(view.position / (4 * self.size))  # crude inventory lean
+        desired = {Side.BUY: Quote(max(1, bid - max(0, skew)), self.size),
+                   Side.SELL: Quote(ask - min(0, skew), self.size)}
         self.om.reconcile(gw, view.my_orders, desired, self.gate, view.position, m)

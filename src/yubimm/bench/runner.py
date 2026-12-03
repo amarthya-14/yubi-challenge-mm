@@ -13,14 +13,14 @@ from dataclasses import dataclass
 import numpy as np
 
 from yubimm.agent.base import Agent
-from yubimm.agent.baselines import AvellanedaStoikovMM, NaiveMM
+from yubimm.agent.baselines import AvellanedaStoikovMM, NaiveMM, PennyJumper
 from yubimm.agent.risk import RiskLimits
 from yubimm.agent.sentinel import Sentinel
 from yubimm.bench.metrics import SessionMetrics, compute
 from yubimm.sim.arena import run
 from yubimm.sim.scenarios import PRESETS, Scenario, randomized
 
-AGENTS = ("sentinel", "avellaneda", "naive")
+AGENTS = ("sentinel", "avellaneda", "naive", "penny")
 LIMITS = RiskLimits()
 
 
@@ -31,6 +31,8 @@ def make_agent(name: str) -> Agent:
         return AvellanedaStoikovMM(limits=LIMITS)
     if name == "naive":
         return NaiveMM(limits=LIMITS)
+    if name == "penny":
+        return PennyJumper(limits=LIMITS)
     raise KeyError(name)
 
 

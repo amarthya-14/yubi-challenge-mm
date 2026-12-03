@@ -41,9 +41,9 @@ from yubimm.core.types import MarketView, Side
 @dataclass(frozen=True, slots=True)
 class SentinelParams:
     base_size: int = 5
-    gamma: float = 0.05  # CARA risk aversion
-    min_half: float = 1.0  # ticks
-    edge: float = 0.5  # extra ticks above measured adverse-selection cost
+    gamma: float = 0.02  # CARA risk aversion (chosen on training seeds; see SUBMISSION.md)
+    min_half: float = 0.75  # ticks
+    edge: float = 0.25  # extra ticks above measured adverse-selection cost
     micro_clip: int = 15  # lots: hard cap on size counted per side in microprice
     clip_mult: float = 1.0  # adaptive clip = clip_mult * rolling median top-of-book size
     drift_cap_sigmas: float = 3.0
