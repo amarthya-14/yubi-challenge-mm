@@ -21,4 +21,7 @@ COPY tests ./tests
 COPY data ./data
 COPY scripts/entrypoint.sh ./entrypoint.sh
 
+# 8000: live dashboard (`make ui`); the default command does not start it
+EXPOSE 8000
+
 ENTRYPOINT ["sh", "/app/entrypoint.sh"]

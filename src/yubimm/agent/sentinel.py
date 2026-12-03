@@ -60,6 +60,9 @@ class SentinelParams:
     flatten_slip: int = 3  # max ticks through fair when cutting
     refit_every: int = 50
     compete: bool = True  # join/improve competitors down to the break-even floor
+    # ablation switches (benchmark ablations and the live UI); all on in production
+    use_flow: bool = True  # Kyle beta * OFI drift in fair value
+    use_markout_floor: bool = True  # half-spread >= measured adverse-selection cost + edge
 
 
 class Sentinel(Agent):
@@ -120,7 +123,7 @@ class Sentinel(Agent):
         self._record_intensity(view)
 
         self.flow.update(view.tape, micro)
-        drift = self.flow.predicted_drift(p.drift_cap_sigmas * sigma_prev * math.sqrt(self.flow.h))
+        drift = self.flow.predicted_drift(p.drift_cap_sigmas * sigma_prev * math.sqrt(self.flow.h)) if p.use_flow else 0.0
         fair = micro + drift
         self.fair = fair
         sigma = self.vol.update(fair)
@@ -175,7 +178,8 @@ class Sentinel(Agent):
         if defensive:
             mult *= p.jump_widen
         # floor: the tightest half-spread that still covers measured adverse selection
-        floor_half = {s: max(p.min_half, self.markout.cost[s] + p.edge) * mult for s in (Side.BUY, Side.SELL)}
+        adverse = self.markout.cost if p.use_markout_floor else {Side.BUY: 0.0, Side.SELL: 0.0}
+        floor_half = {s: max(p.min_half, adverse[s] + p.edge) * mult for s in (Side.BUY, Side.SELL)}
         half = {s: max(terms.half_spread * mult, floor_half[s]) for s in (Side.BUY, Side.SELL)}
         size = max(1, round(p.base_size * max(0.2, 1.0 - p.size_tox * vpin) * (0.5 if defensive else 1.0)))
 

@@ -4,6 +4,7 @@
     serve   run Sentinel as a JSON-lines agent on stdin/stdout (venue adapter)
     replay  feed a recorded JSON-lines market file through the agent and print its orders
     record  write a sample feed in the wire format from the simulator
+    ui      live dashboard at http://127.0.0.1:8000
 """
 
 from __future__ import annotations
@@ -70,6 +71,25 @@ def _record(a: argparse.Namespace) -> int:
     return 0
 
 
+def _ui(a: argparse.Namespace) -> int:
+    from yubimm.ui.server import serve_ui
+
+    httpd = serve_ui(a.host, a.port)
+    url = f"http://{'localhost' if a.host in ('0.0.0.0', '127.0.0.1') else a.host}:{a.port}"
+    print(f"[yubimm] live dashboard on {url}  (Ctrl+C to stop)", flush=True)
+    if a.open:
+        import webbrowser
+
+        webbrowser.open(url)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="yubimm", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd")
@@ -94,6 +114,11 @@ def main(argv: list[str] | None = None) -> int:
     rc.add_argument("--steps", type=int, default=300)
     rc.add_argument("--out", default="data/sample_feed.jsonl")
     rc.set_defaults(fn=_record)
+    u = sub.add_parser("ui", help="live dashboard")
+    u.add_argument("--host", default="127.0.0.1")
+    u.add_argument("--port", type=int, default=8000)
+    u.add_argument("--open", action="store_true", help="open a browser tab")
+    u.set_defaults(fn=_ui)
     args = ap.parse_args(argv if argv is not None else (sys.argv[1:] or ["bench"]))
     if not getattr(args, "fn", None):
         ap.print_help()

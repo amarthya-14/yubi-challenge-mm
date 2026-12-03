@@ -61,79 +61,109 @@ class RunResult:
     actor_pnl: dict[str, float] = field(default_factory=dict)  # exogenous actors, marked at final V
 
 
-def run(scenario: Scenario, seed: int, agents: list[Agent], rules: ExchangeRules | None = None,
-        gateway_factory: Callable[[Exchange, str], SimGateway] = SimGateway) -> RunResult:
-    ss = np.random.SeedSequence(seed)
-    (r_val, r_noise, r_inf, r_snipe, r_meta, r_spoof, r_bg, r_order) = (
-        np.random.default_rng(s) for s in ss.spawn(8)
-    )
-    ex = Exchange(rules)
-    value = ValueProcess(scenario, r_val)
-    noise, informed = NoiseTraders(scenario, r_noise), Informed(scenario, r_inf)
-    sniper, meta = Sniper(scenario, r_snipe), MetaTrader(scenario, r_meta)
-    spoofer, bg = Spoofer(scenario, r_spoof), BackgroundLP(scenario, r_bg)
-    gws = {a.name: gateway_factory(ex, a.name) for a in agents}
-    if len(gws) != len(agents):
-        raise ValueError("agent names must be unique")
+class Arena:
+    """Step-wise simulation. ``run`` drives it to completion; the live UI advances it a few
+    steps at a time. Both paths execute exactly the same code in the same RNG order."""
 
-    T = scenario.steps
-    vs = np.empty(T)
-    pnl = {a.name: np.empty(T) for a in agents}
-    pos = {a.name: np.empty(T, dtype=np.int64) for a in agents}
-    two = {a.name: np.zeros(T, dtype=bool) for a in agents}
-    crossed = 0
+    def __init__(self, scenario: Scenario, seed: int, agents: list[Agent], rules: ExchangeRules | None = None,
+                 gateway_factory: Callable[[Exchange, str], SimGateway] = SimGateway) -> None:
+        self.scenario, self.seed, self.agents = scenario, seed, agents
+        ss = np.random.SeedSequence(seed)
+        (r_val, r_noise, r_inf, r_snipe, r_meta, r_spoof, r_bg, self._r_order) = (
+            np.random.default_rng(s) for s in ss.spawn(8)
+        )
+        self.ex = ex = Exchange(rules)
+        self.value = ValueProcess(scenario, r_val)
+        self.noise, self.informed = NoiseTraders(scenario, r_noise), Informed(scenario, r_inf)
+        self.sniper, self.meta = Sniper(scenario, r_snipe), MetaTrader(scenario, r_meta)
+        self.spoofer, self.bg = Spoofer(scenario, r_spoof), BackgroundLP(scenario, r_bg)
+        self.gws = {a.name: gateway_factory(ex, a.name) for a in agents}
+        if len(self.gws) != len(agents):
+            raise ValueError("agent names must be unique")
 
-    # seed the book so step 0 has a market
-    ex.begin_step(0)
-    bg.act(ex, scenario.v0)
+        T = scenario.steps
+        self.t = 0
+        self.vs = np.empty(T)
+        self.pnl = {a.name: np.empty(T) for a in agents}
+        self.pos = {a.name: np.empty(T, dtype=np.int64) for a in agents}
+        self.two = {a.name: np.zeros(T, dtype=bool) for a in agents}
+        self.crossed = 0
 
-    for t in range(T):
+        # seed the book so step 0 has a market
+        ex.begin_step(0)
+        self.bg.act(ex, scenario.v0)
+
+    @property
+    def done(self) -> bool:
+        return self.t >= self.scenario.steps
+
+    def step(self) -> int:
+        """Advance one step; returns the step index that was executed."""
+        if self.done:
+            raise StopIteration("session finished")
+        t, ex, agents = self.t, self.ex, self.agents
         ex.begin_step(t)
-        v = value.step(t)
-        sniper.act(ex, v)
-        spoofer.act(ex, v)
-        events = (["n"] * noise.arrivals() + ["i"] * informed.arrivals() + ["m"] * meta.arrivals(value))
-        r_order.shuffle(events)
+        v = self.value.step(t)
+        self.sniper.act(ex, v)
+        self.spoofer.act(ex, v)
+        events = (["n"] * self.noise.arrivals() + ["i"] * self.informed.arrivals()
+                  + ["m"] * self.meta.arrivals(self.value))
+        self._r_order.shuffle(events)
         for e in events:
             if e == "n":
-                noise.act(ex)
+                self.noise.act(ex)
             elif e == "i":
-                informed.act(ex, v)
+                self.informed.act(ex, v)
             else:
-                meta.act(ex, value)
-        bg.act(ex, v)
-        for idx in r_order.permutation(len(agents)):
+                self.meta.act(ex, self.value)
+        self.bg.act(ex, v)
+        for idx in self._r_order.permutation(len(agents)):
             agent = agents[idx]
-            agent.on_step(ex.view(agent.name), gws[agent.name])
+            agent.on_step(ex.view(agent.name), self.gws[agent.name])
         if ex.book.is_crossed():
-            crossed += 1
-        vs[t] = v
+            self.crossed += 1
+        self.vs[t] = v
         for a in agents:
             acc = ex.accounts[a.name]
-            pnl[a.name][t] = acc.cash + acc.position * v
-            pos[a.name][t] = acc.position
+            self.pnl[a.name][t] = acc.cash + acc.position * v
+            self.pos[a.name][t] = acc.position
             sides = {o.side for o in ex.open_orders(a.name)}
-            two[a.name][t] = Side.BUY in sides and Side.SELL in sides
+            self.two[a.name][t] = Side.BUY in sides and Side.SELL in sides
+        self.t += 1
+        return t
 
-    traces: dict[str, AgentTrace] = {}
-    for a in agents:
-        tr = AgentTrace(a.name, pnl[a.name], pos[a.name], two[a.name])
-        for f in ex.fills:
-            if f.maker == a.name:
-                tr.fills.append((f.step, f.aggressor.opposite, f.price, f.qty, True))
-            elif f.taker == a.name:
-                tr.fills.append((f.step, f.aggressor, f.price, f.qty, False))
-        tr.latencies_ns = list(getattr(a, "latencies_ns", []))
-        gate = getattr(a, "gate", None)
-        tr.gate_clips = gate.rejections if gate is not None else 0
-        om = getattr(a, "om", None)
-        tr.messages = om.messages if om is not None else 0
-        tr.max_position = int(np.max(np.abs(pos[a.name]))) if T else 0
-        traces[a.name] = tr
+    def result(self) -> RunResult:
+        T, ex = self.t, self.ex
+        vs = self.vs[:T]
+        traces: dict[str, AgentTrace] = {}
+        for a in self.agents:
+            pos = self.pos[a.name][:T]
+            tr = AgentTrace(a.name, self.pnl[a.name][:T], pos, self.two[a.name][:T])
+            for f in ex.fills:
+                if f.maker == a.name:
+                    tr.fills.append((f.step, f.aggressor.opposite, f.price, f.qty, True))
+                elif f.taker == a.name:
+                    tr.fills.append((f.step, f.aggressor, f.price, f.qty, False))
+            tr.latencies_ns = list(getattr(a, "latencies_ns", []))
+            gate = getattr(a, "gate", None)
+            tr.gate_clips = gate.rejections if gate is not None else 0
+            om = getattr(a, "om", None)
+            tr.messages = om.messages if om is not None else 0
+            tr.max_position = int(np.max(np.abs(pos))) if T else 0
+            traces[a.name] = tr
 
-    total_cash = sum(acc.cash for acc in ex.accounts.values())
-    total_pos = sum(acc.position for name, acc in ex.accounts.items() if name != EXCHANGE)
-    final_v = vs[-1] if T else scenario.v0
-    actors = {name: acc.mtm(final_v) for name, acc in ex.accounts.items()
-              if name not in traces and name != EXCHANGE}
-    return RunResult(scenario, seed, vs, traces, total_cash == 0 and total_pos == 0, crossed, actors)
+        total_cash = sum(acc.cash for acc in ex.accounts.values())
+        total_pos = sum(acc.position for name, acc in ex.accounts.items() if name != EXCHANGE)
+        final_v = vs[-1] if T else self.scenario.v0
+        actors = {name: acc.mtm(final_v) for name, acc in ex.accounts.items()
+                  if name not in traces and name != EXCHANGE}
+        return RunResult(self.scenario, self.seed, vs, traces, total_cash == 0 and total_pos == 0,
+                         self.crossed, actors)
+
+
+def run(scenario: Scenario, seed: int, agents: list[Agent], rules: ExchangeRules | None = None,
+        gateway_factory: Callable[[Exchange, str], SimGateway] = SimGateway) -> RunResult:
+    arena = Arena(scenario, seed, agents, rules, gateway_factory)
+    while not arena.done:
+        arena.step()
+    return arena.result()

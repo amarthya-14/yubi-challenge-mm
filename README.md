@@ -14,7 +14,7 @@ make run
 ```
 
 This builds the image (base image pinned by digest, every dependency pinned by version **and**
-hash), runs the 47-test suite, then runs the held-out benchmark: 540 exchange sessions across
+hash), runs the 51-test suite, then runs the held-out benchmark: 540 exchange sessions across
 7 named scenarios × 12 held-out seeds + 24 randomised out-of-sample markets. It takes about 1 min
 on a laptop (limit: 3 min), prints the results and writes `results/summary.md`,
 `results/report.html` (dashboard) and `results/metrics.json`.
@@ -24,12 +24,38 @@ Without `make`: `docker build -t yubi-challenge-mm . && docker run --rm -v "$PWD
 | Command | What it does |
 |---|---|
 | `make run` | build, then tests, then benchmark (the evaluation run) |
+| `make ui` | **live dashboard** at http://localhost:8000 (see below) |
 | `make test` | test suite only (in Docker) |
 | `make quick` | ~10 s smoke benchmark |
 | `docker run --rm yubi-challenge-mm bench --seeds 30 --random 60` | larger benchmark |
 | `docker run --rm -i yubi-challenge-mm serve` | Sentinel as a live JSON-lines agent on stdin/stdout |
 | `docker run --rm yubi-challenge-mm replay data/sample_feed.jsonl` | replay the sample feed through the agent |
-| `make local-test` / `make local-run` | same, without Docker (needs [uv](https://docs.astral.sh/uv/)) |
+| `make local-test` / `make local-run` / `make local-ui` | same, without Docker (needs [uv](https://docs.astral.sh/uv/)) |
+
+## Live dashboard
+
+```bash
+make ui        # then open http://localhost:8000   (or: make local-ui)
+```
+
+![Sentinel live dashboard during the flash-crash scenario](docs/dashboard.png)
+
+Pick a market (calm, toxic flow, spoofing, flash crash, randomised and others), a seed and rival market makers,
+then press **Play** (space bar) and watch Sentinel trade step by step:
+
+- **Price:** the hidden true value against Sentinel's fair-value estimate, its live bid–ask band and its fills.
+- **Order book:** who rests at each level. Only the simulator knows owners, so you can see the spoofer's fake size.
+- **PnL and inventory:** for every agent, with the hard position limit drawn in.
+- **Inside Sentinel:** volatility, VPIN toxicity, Kyle β, fill intensity, per-side adverse-selection cost and the risk-gate mode.
+- **Event log:** jumps, sniper sweeps, spoofs and meta-orders, and how Sentinel reacted to each.
+
+Every defence can be switched off. Same seed means same market, so **switching a defence off and pressing Restart
+shows exactly what that defence is worth**. The risk gate is locked on, because it's a hard invariant.
+`+100` fast-forwards, and URL parameters make demos repeatable, e.g.
+`http://localhost:8000/?scenario=flash_crash&seed=4&at=880&autoplay=1` starts just before the crash.
+
+The server uses only the Python standard library (no extra dependencies), and the browser pulls frames
+at its own pace. A test checks that what the dashboard shows is bit-identical to what the benchmark scores.
 
 ## Headline results (held-out seeds, from `make run`)
 
@@ -101,6 +127,7 @@ src/yubimm/
   agent/baselines.py     naive, Avellaneda-Stoikov, penny-jumper
   bench/                 runner (parallel), metrics, paired bootstrap, reports
   adapters/jsonl.py      venue-agnostic JSON-lines adapter
+  ui/                    live dashboard (stdlib HTTP server + single-page canvas UI)
 tests/                   unit, edge-case, property-based invariant and adversarial tests
 data/scenarios.json      evaluation scenario set (edit to add your own)
 data/sample_feed.jsonl   300-step sample market feed in the wire format
@@ -109,7 +136,7 @@ docs/AI_AUDIT_LOG.md     AI assistance log with real defects found and fixed
 
 ## Tests
 
-`make test` runs 47 tests in about 10 s:
+`make test` runs 51 tests in about 10 s:
 
 - **Exchange invariants (Hypothesis, 300 random order streams):** the book is never crossed,
   there are zero double fills, no order fills beyond its size, cancelled orders never trade, cash and
@@ -122,3 +149,4 @@ docs/AI_AUDIT_LOG.md     AI assistance log with real defects found and fixed
   kill switch caps losses against an omniscient sniper, and it handles dead markets and prices near the tick floor.
 - **Regression tests** for the defects listed in `docs/AI_AUDIT_LOG.md`.
 - **Determinism:** the same seed gives an identical session, and adding an agent doesn't change exogenous flow.
+- **Dashboard API:** input validation, frame consistency, and parity with the batch benchmark.

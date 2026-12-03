@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sentinel · live market-making dashboard</title>
+<style>
+:root{color-scheme:light;
+  --bg:#f7f6f3;--panel:#ffffff;--line:#e8e6e1;--line-2:#f0eeea;--ink:#191919;--ink-2:#666666;--ink-3:#9a978f;
+  --s-sentinel:#257de0;--s-avellaneda:#f47230;--s-naive:#00b894;--s-penny:#f2a600;--s-spoofer:#ee7fac;
+  --s-background:#cfcbc3;--s-other:#e3e0da;--truth:#2b2a27;--band:rgba(37,125,224,.10);
+  --warn:#b4540a;--crit:#c0392b;--ok:#1d7a45}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;
+  --bg:#121212;--panel:#1b1b1b;--line:#2c2c2a;--line-2:#242423;--ink:#efefef;--ink-2:#9c9c9c;--ink-3:#6f6d68;
+  --s-sentinel:#338ced;--s-avellaneda:#e76624;--s-naive:#00a888;--s-penny:#d28e05;--s-spoofer:#e24d8b;
+  --s-background:#4a4844;--s-other:#353431;--truth:#e9e7e2;--band:rgba(51,140,237,.14);
+  --warn:#e0913f;--crit:#ef6b5e;--ok:#3fbf78}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;-webkit-font-smoothing:antialiased}
+.num{font-variant-numeric:tabular-nums}
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:20px 24px 12px;flex-wrap:wrap}
+.brand h1{margin:0;font-size:20px;letter-spacing:-.01em;font-weight:650}
+.brand p{margin:2px 0 0;color:var(--ink-2)}
+.kpis{display:flex;gap:28px}
+.kpi .l{font-size:11px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.06em}
+.kpi .v{font-size:20px;font-weight:600}
+.controls{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:10px 24px 14px;border-bottom:1px solid var(--line)}
+.ctl{display:flex;align-items:center;gap:8px}
+.ctl label.t{font-size:11px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.06em}
+select,input[type=number]{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:5px 8px}
+input[type=number]{width:84px}
+button{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:5px 12px;cursor:pointer}
+button:hover{border-color:var(--ink-3)}
+button.primary{background:var(--ink);color:var(--panel);border-color:var(--ink);min-width:78px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:3px 10px 3px 8px;cursor:pointer;user-select:none;background:var(--panel);color:var(--ink-2)}
+.chip input{display:none}
+.chip i{width:8px;height:8px;border-radius:50%;background:var(--ink-3)}
+.chip.on{color:var(--ink);border-color:var(--ink-3)}
+.chip.on i{background:var(--c,var(--ink))}
+.chip.def.on i{background:var(--ok)}
+.chip.def:not(.on){text-decoration:line-through}
+input[type=range]{width:120px;accent-color:var(--ink)}
+.note{color:var(--ink-3);font-size:12px;padding:8px 24px 0}
+main{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(280px,1fr);gap:14px;padding:14px 24px 28px}
+.col{display:grid;gap:14px;align-content:start}
+.row3{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px 12px}
+.card h2{margin:0 0 2px;font-size:13px;font-weight:600}
+.card .sub{color:var(--ink-2);font-size:12px;margin-bottom:8px}
+.card .head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;color:var(--ink-2);font-size:12px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{display:inline-block;width:10px;height:3px;border-radius:2px}
+.legend i.sq{height:10px;width:10px;border-radius:2px}
+canvas{display:block;width:100%}
+#price{height:330px}#pnl{height:190px}#inv{height:190px}
+/* book */
+.book{font-variant-numeric:tabular-nums}
+.brow{display:grid;grid-template-columns:62px 1fr 38px;align-items:center;gap:8px;height:19px;font-size:12px}
+.brow .p{text-align:right;color:var(--ink-2)}
+.brow.mine .p{color:var(--s-sentinel);font-weight:600}
+.brow .q{text-align:right;color:var(--ink-3)}
+.bar{display:flex;height:11px;gap:1px}
+.bar b{display:block;height:100%;border-radius:2px}
+.asks .bar{} .mid{display:flex;justify-content:space-between;color:var(--ink-2);font-size:11.5px;padding:5px 0;border-top:1px solid var(--line-2);border-bottom:1px solid var(--line-2);margin:3px 0}
+.side-tag{font-size:10.5px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.06em;margin:2px 0}
+/* brain */
+.kv{display:grid;grid-template-columns:1fr auto;gap:5px 10px;font-size:12.5px}
+.kv .k{color:var(--ink-2)}
+.kv .v{font-variant-numeric:tabular-nums;text-align:right}
+.meter{height:5px;background:var(--line-2);border-radius:3px;overflow:hidden;margin-top:3px;grid-column:1/-1}
+.meter b{display:block;height:100%;background:var(--ink-2);border-radius:3px;transition:width .15s}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid var(--line)}
+.badge.normal{color:var(--ok)}.badge.reduce_only{color:var(--warn)}.badge.wind_down{color:var(--crit)}
+.pill{font-size:11px;color:var(--ink-3)} .pill.on{color:var(--warn);font-weight:600}
+/* events */
+#events{height:208px;overflow:auto;font-size:12px;margin:0;padding:0;list-style:none}
+#events li{display:grid;grid-template-columns:48px 14px 1fr;gap:6px;padding:3px 0;border-bottom:1px solid var(--line-2)}
+#events .st{color:var(--ink-3);text-align:right}
+#events .dot{width:7px;height:7px;border-radius:50%;margin-top:5px;background:var(--ink-3)}
+#events .adversary .dot{background:var(--s-spoofer)}#events .sentinel .dot{background:var(--s-sentinel)}
+#events .risk .dot{background:var(--crit)}
+table.lb{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:12.5px}
+table.lb td,table.lb th{padding:5px 4px;border-bottom:1px solid var(--line-2);text-align:right}
+table.lb th{color:var(--ink-2);font-weight:500;font-size:11.5px}
+table.lb td:first-child,table.lb th:first-child{text-align:left}
+table.lb i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:7px}
+#tip{position:fixed;pointer-events:none;z-index:9;background:var(--ink);color:var(--panel);font-size:11.5px;line-height:1.45;padding:6px 9px;border-radius:7px;opacity:0;transition:opacity .08s;font-variant-numeric:tabular-nums;white-space:nowrap}
+.done-banner{display:none;margin:0 24px;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink-2)}
+@media (max-width:1100px){main{grid-template-columns:1fr}.row3{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>Sentinel <span style="color:var(--ink-3);font-weight:500">· live</span></h1>
+    <p>Adversarially robust market maker, trading against snipers, spoofers, informed flow and rival market makers.</p>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><div class="l">Step</div><div class="v num" id="k-step">0</div></div>
+    <div class="kpi"><div class="l">Sentinel PnL</div><div class="v num" id="k-pnl">0</div></div>
+    <div class="kpi"><div class="l">Inventory</div><div class="v num" id="k-pos">0</div></div>
+    <div class="kpi"><div class="l">Risk gate</div><div class="v" id="k-mode"><span class="badge normal">NORMAL</span></div></div>
+  </div>
+</header>
+
+<div class="controls">
+  <div class="ctl"><label class="t" for="scenario">Market</label><select id="scenario"></select></div>
+  <div class="ctl"><label class="t" for="seed">Seed</label><input id="seed" type="number" min="0" value="7"></div>
+  <div class="ctl"><label class="t" for="steps">Steps</label>
+    <select id="steps"><option>1000</option><option selected>2000</option><option>5000</option></select></div>
+  <div class="ctl"><span class="t" style="font-size:11px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.06em">Rivals</span><div class="chips" id="opponents"></div></div>
+  <div class="ctl" style="margin-left:auto">
+    <button id="restart" title="Restart (R)">Restart</button>
+    <button id="stepbtn" title="One step (→)">Step</button>
+    <button id="skip" title="Fast-forward 100 steps">+100</button>
+    <button id="play" class="primary" title="Play / pause (space)">Play</button>
+    <input id="speed" type="range" min="0" max="7" value="3" aria-label="Speed">
+    <span class="num" id="speed-l" style="color:var(--ink-2);width:64px">25 st/s</span>
+  </div>
+  <div class="ctl" style="width:100%"><span class="t" style="font-size:11px;color:var(--ink-2);text-transform:uppercase;letter-spacing:.06em">Defences</span><div class="chips" id="defenses"></div></div>
+</div>
+<p class="note" id="scenario-note"></p>
+<div class="done-banner" id="done"></div>
+
+<main>
+  <div class="col">
+    <section class="card">
+      <div class="head"><h2>Price: true value vs what Sentinel believes</h2>
+        <div class="legend">
+          <span><i style="background:var(--truth)"></i>True value (hidden)</span>
+          <span><i style="background:var(--s-sentinel)"></i>Sentinel fair value</span>
+          <span><i class="sq" style="background:var(--band);border:1px solid var(--s-sentinel)"></i>Sentinel quotes</span>
+          <span>▲▼ Sentinel fills</span>
+        </div></div>
+      <div class="sub">Last 300 steps. The shaded band is Sentinel's bid–ask. When it tracks the dark line, the agent's view of fair value is right.</div>
+      <canvas id="price"></canvas>
+    </section>
+    <div class="row3">
+      <section class="card">
+        <div class="head"><h2>PnL</h2><div class="legend" id="pnl-legend"></div></div>
+        <div class="sub">Marked to the true value, in ticks × lots</div>
+        <canvas id="pnl"></canvas>
+      </section>
+      <section class="card">
+        <div class="head"><h2>Sentinel inventory</h2>
+          <div class="legend"><span><i style="background:var(--ink-3)"></i>hard limit</span></div></div>
+        <div class="sub">The risk gate makes crossing the dashed line impossible</div>
+        <canvas id="inv"></canvas>
+      </section>
+    </div>
+    <div class="row3">
+      <section class="card">
+        <h2>Event log</h2><div class="sub">What the adversaries did, and how Sentinel reacted</div>
+        <ul id="events"></ul>
+      </section>
+      <section class="card">
+        <h2>Leaderboard</h2><div class="sub">Same book, same order flow</div>
+        <table class="lb"><thead><tr><th>Agent</th><th>PnL</th><th>Inventory</th></tr></thead><tbody id="lb"></tbody></table>
+      </section>
+    </div>
+  </div>
+  <div class="col">
+    <section class="card">
+      <div class="head"><h2>Order book</h2></div>
+      <div class="sub">Who is resting where. The venue hides owners from agents; only the simulator can show them.</div>
+      <div class="legend" id="book-legend" style="margin-bottom:8px"></div>
+      <div class="book">
+        <div class="side-tag">Asks</div><div id="asks"></div>
+        <div class="mid num" id="mid"></div>
+        <div id="bids"></div><div class="side-tag">Bids</div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="head"><h2>Inside Sentinel</h2><span id="b-mode" class="badge normal">NORMAL</span></div>
+      <div class="sub">Live estimator state, recomputed every step</div>
+      <div class="kv">
+        <span class="k">Fair-value error vs truth</span><span class="v" id="b-err">–</span>
+        <span class="k">Volatility σ (ticks/step)</span><span class="v" id="b-sigma">–</span>
+        <span class="k">Flow toxicity (VPIN)</span><span class="v" id="b-vpin">–</span>
+        <div class="meter"><b id="b-vpin-m" style="width:0"></b></div>
+        <span class="k">Kyle β (drift per lot of flow)</span><span class="v" id="b-beta">–</span>
+        <span class="k">Fill decay k / intensity A</span><span class="v" id="b-k">–</span>
+        <span class="k">Adverse cost, bid side</span><span class="v" id="b-advb">–</span>
+        <span class="k">Adverse cost, ask side</span><span class="v" id="b-adva">–</span>
+        <span class="k">Quoted spread</span><span class="v" id="b-spread">–</span>
+        <span class="k">Jump guard</span><span class="v"><span class="pill" id="b-jump">idle</span></span>
+        <span class="k">Decision latency</span><span class="v" id="b-lat">–</span>
+      </div>
+    </section>
+  </div>
+</main>
+<div id="tip"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const LABEL = {sentinel:"Sentinel", avellaneda:"Avellaneda-Stoikov", naive:"Naive", penny:"Penny-jumper",
+               spoofer:"Spoofer", background:"Background LP", other:"Other"};
+const SPEEDS = [2, 5, 10, 25, 50, 100, 250, 500];
+const WINDOW = 300;
+const fmt = (x, d=0) => {
+  if (x === null || x === undefined || Number.isNaN(x)) return "–";
+  if (Math.abs(x) < 0.5 * Math.pow(10, -d)) x = 0;  // never print "-0"
+  return Number(x).toLocaleString(undefined, {minimumFractionDigits:d, maximumFractionDigits:d});
+};
+const signed = (x) => (x >= 0.5 ? "+" : "") + fmt(x);
+
+let config = null, session = null, H = null, playing = false, inflight = false, acc = 0, lastTs = 0, done = false;
+
+function emptyHistory(){
+  return {t:[], v:[], fair:[], bid:[], ask:[], pnl:{}, pos:[], fills:[], trades:[], last:null, events:[]};
+}
+
+// ------------------------------------------------------------------ setup
+async function init(){
+  config = await (await fetch("/api/config")).json();
+  const sc = $("scenario");
+  for (const [k, note] of Object.entries(config.scenarios)){
+    const o = document.createElement("option"); o.value = k; o.textContent = k.replace("_", " "); sc.appendChild(o);
+  }
+  const q = new URLSearchParams(location.search);
+  sc.value = config.scenarios[q.get("scenario")] ? q.get("scenario") : "toxic_flow";
+  if (q.get("seed")) $("seed").value = +q.get("seed");
+  if (q.get("speed")) $("speed").value = Math.max(0, Math.min(7, +q.get("speed")));
+  const opp = $("opponents");
+  for (const [k, label] of Object.entries(config.opponents)){
+    opp.appendChild(chip(k, label, true, `var(--s-${k})`, "opp"));
+  }
+  const def = $("defenses");
+  for (const [k, label] of Object.entries(config.defenses)){
+    def.appendChild(chip(k, label, true, null, "def"));
+  }
+  const locked = document.createElement("span");
+  locked.className = "chip on def"; locked.title = "Hard invariant: cannot be switched off";
+  locked.innerHTML = "<i></i>Risk gate (always on)"; locked.style.cursor = "default"; def.appendChild(locked);
+
+  for (const id of ["scenario", "seed", "steps"]) $(id).addEventListener("change", restart);
+  $("restart").onclick = restart;
+  $("play").onclick = togglePlay;
+  $("stepbtn").onclick = () => { if (!playing) pull(1); };
+  $("skip").onclick = () => skipTo(H.t.length + 100);
+  $("speed").oninput = () => { $("speed-l").textContent = SPEEDS[+$("speed").value] + " st/s"; };
+  document.addEventListener("keydown", (e) => {
+    if (["INPUT", "SELECT"].includes(document.activeElement.tagName)) return;
+    if (e.code === "Space"){ e.preventDefault(); togglePlay(); }
+    else if (e.code === "ArrowRight" && !playing) pull(1);
+    else if (e.key === "r" || e.key === "R") restart();
+  });
+  hoverPrice();
+  new ResizeObserver(() => render()).observe(document.body);
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => render());
+  $("speed").oninput();
+  await restart();
+  if (q.get("at")) await skipTo(+q.get("at"));
+  if (q.get("autoplay")) togglePlay();
+  requestAnimationFrame(loop);
+}
+
+function chip(key, label, on, color, kind){
+  const el = document.createElement("label");
+  el.className = `chip ${kind}` + (on ? " on" : "");
+  if (color) el.style.setProperty("--c", color);
+  el.innerHTML = `<input type="checkbox" ${on ? "checked" : ""} data-key="${key}" data-kind="${kind}"><i></i>${label}`;
+  el.querySelector("input").addEventListener("change", (e) => { el.classList.toggle("on", e.target.checked); restart(); });
+  return el;
+}
+
+function selected(kind){
+  return [...document.querySelectorAll(`input[data-kind=${kind}]`)];
+}
+
+async function restart(){
+  const body = {
+    scenario: $("scenario").value, seed: +$("seed").value || 0, steps: +$("steps").value,
+    opponents: selected("opp").filter(x => x.checked).map(x => x.dataset.key),
+    defenses: Object.fromEntries(selected("def").map(x => [x.dataset.key, x.checked])),
+  };
+  $("scenario-note").textContent = config.scenarios[body.scenario] +
+    "  Tip: switch a defence off and restart. The same seed gives the same market, so any difference comes from that defence.";
+  const r = await fetch("/api/session", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+  const js = await r.json();
+  if (!r.ok){ alertBanner(js.error || "could not start session"); return; }
+  session = js; H = emptyHistory(); done = false; acc = 0;
+  for (const a of session.meta.agents) H.pnl[a] = [];
+  $("done").style.display = "none";
+  buildLegends();
+  await pull(1);
+}
+
+function alertBanner(msg){ const d = $("done"); d.textContent = msg; d.style.display = "block"; }
+
+function togglePlay(){
+  if (done) return;
+  playing = !playing; $("play").textContent = playing ? "Pause" : "Play";
+}
+
+function loop(ts){
+  if (lastTs && playing && !inflight && !done){
+    acc += (ts - lastTs) / 1000 * SPEEDS[+$("speed").value];
+    const n = Math.floor(acc);
+    if (n >= 1){ acc -= n; pull(Math.min(n, 200)); }
+  }
+  lastTs = ts;
+  requestAnimationFrame(loop);
+}
+
+async function pull(n){
+  if (!session || inflight) return;
+  inflight = true;
+  try{
+    const r = await fetch(`/api/session/${session.id}/advance?n=${n}`);
+    const js = await r.json();
+    if (!r.ok){ alertBanner(js.error); playing = false; return; }
+    for (const f of js.frames) ingest(f);
+    if (js.done && !done){ done = true; playing = false; $("play").textContent = "Play"; finished(); }
+    render();
+  } finally { inflight = false; }
+}
+
+async function skipTo(target){
+  const was = playing; playing = false;
+  while (session && !done && H.t.length < target){
+    while (inflight) await new Promise(r => setTimeout(r, 10));
+    await pull(Math.min(200, target - H.t.length));
+  }
+  playing = was && !done;
+}
+
+function ingest(f){
+  H.t.push(f.t); H.v.push(f.v); H.fair.push(f.fair); H.bid.push(f.bid); H.ask.push(f.ask);
+  for (const [a, s] of Object.entries(f.agents)) H.pnl[a].push(s.pnl);
+  H.pos.push(f.agents.sentinel.pos);
+  for (const tr of f.trades){
+    const mine = tr.m === "sentinel" ? -tr.a : (tr.k === "sentinel" ? tr.a : 0);
+    if (mine) H.fills.push({t:f.t, p:tr.p, side:mine, q:tr.q});
+    else H.trades.push({t:f.t, p:tr.p});
+  }
+  if (H.fills.length > 4000) H.fills.splice(0, 2000);
+  if (H.trades.length > 4000) H.trades.splice(0, 2000);
+  for (const e of f.events) H.events.push({t:f.t, ...e});
+  if (H.events.length > 400) H.events.splice(0, 200);
+  H.last = f;
+}
+
+function finished(){
+  const p = H.pnl, names = Object.keys(p).sort((a, b) => p[b].at(-1) - p[a].at(-1));
+  const rank = names.indexOf("sentinel") + 1;
+  const maxPos = Math.max(...H.pos.map(Math.abs));
+  alertBanner(`Session finished: Sentinel ${signed(p.sentinel.at(-1))} PnL, rank ${rank} of ${names.length}, ` +
+              `max |inventory| ${maxPos} / ${session.meta.max_position}.`);
+}
+
+// ------------------------------------------------------------------ canvas helpers
+function ctxFor(cv){
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)){ cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+  c.font = "11px -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif";
+  return {c, w, h};
+}
+function niceTicks(lo, hi, n=4){
+  const span = hi - lo || 1, step0 = span / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= step0) || step0;
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(v); return out;
+}
+function grid(c, w, pad, lo, hi, Y){
+  c.strokeStyle = css("--line-2"); c.fillStyle = css("--ink-3"); c.lineWidth = 1; c.textAlign = "right";
+  for (const v of niceTicks(lo, hi)){
+    const y = Math.round(Y(v)) + .5; c.beginPath(); c.moveTo(pad.l, y); c.lineTo(w - pad.r, y); c.stroke();
+    c.fillText(fmt(v), pad.l - 6, y + 3.5);
+  }
+}
+function polyline(c, xs, ys, color, width, dash){
+  c.strokeStyle = color; c.lineWidth = width; c.setLineDash(dash || []); c.lineJoin = "round"; c.beginPath();
+  let pen = false;
+  for (let i = 0; i < xs.length; i++){
+    if (ys[i] === null || ys[i] === undefined){ pen = false; continue; }
+    if (!pen){ c.moveTo(xs[i], ys[i]); pen = true; } else c.lineTo(xs[i], ys[i]);
+  }
+  c.stroke(); c.setLineDash([]);
+}
+
+// ------------------------------------------------------------------ price chart
+let priceGeom = null;
+function drawPrice(){
+  const {c, w, h} = ctxFor($("price"));
+  const n = H.t.length; if (!n) return;
+  const s = Math.max(0, n - WINDOW), idx = [...Array(n - s).keys()].map(i => i + s);
+  const vals = [];
+  for (const i of idx){ vals.push(H.v[i], H.fair[i]); if (H.bid[i] !== null) vals.push(H.bid[i]); if (H.ask[i] !== null) vals.push(H.ask[i]); }
+  let lo = Math.min(...vals) - 2, hi = Math.max(...vals) + 2;
+  const pad = {l:58, r:12, t:8, b:18};
+  const X = (i) => pad.l + (i - s) / Math.max(1, WINDOW - 1) * (w - pad.l - pad.r);
+  const Y = (v) => pad.t + (hi - v) / (hi - lo) * (h - pad.t - pad.b);
+  grid(c, w, pad, lo, hi, Y);
+  // quote band
+  c.fillStyle = css("--band");
+  for (let k = 0; k < idx.length - 1; k++){
+    const i = idx[k];
+    if (H.bid[i] === null || H.ask[i] === null) continue;
+    const x0 = X(i), x1 = X(i + 1); c.fillRect(x0, Y(H.ask[i]), x1 - x0 + .5, Y(H.bid[i]) - Y(H.ask[i]));
+  }
+  const xs = idx.map(X), blue = css("--s-sentinel");
+  c.globalAlpha = .55;
+  polyline(c, xs, idx.map(i => H.bid[i] === null ? null : Y(H.bid[i])), blue, 1);
+  polyline(c, xs, idx.map(i => H.ask[i] === null ? null : Y(H.ask[i])), blue, 1);
+  c.globalAlpha = 1;
+  // other trades
+  c.fillStyle = css("--ink-3");
+  for (const tr of H.trades){ if (tr.t < H.t[s]) continue; c.globalAlpha = .45; c.fillRect(X(tr.t) - 1, Y(tr.p) - 1, 2, 2); }
+  c.globalAlpha = 1;
+  polyline(c, xs, idx.map(i => Y(H.v[i])), css("--truth"), 1.5);
+  polyline(c, xs, idx.map(i => Y(H.fair[i])), blue, 2);
+  // our fills
+  const panel = css("--panel");
+  for (const f of H.fills){
+    if (f.t < H.t[s]) continue;
+    const x = X(f.t), y = Y(f.p), r = 4.5;
+    c.beginPath();
+    if (f.side > 0){ c.moveTo(x, y - r); c.lineTo(x + r, y + r * .8); c.lineTo(x - r, y + r * .8); }
+    else { c.moveTo(x, y + r); c.lineTo(x + r, y - r * .8); c.lineTo(x - r, y - r * .8); }
+    c.closePath(); c.fillStyle = blue; c.strokeStyle = panel; c.lineWidth = 1.5; c.stroke(); c.fill();
+  }
+  priceGeom = {s, n, X, Y, pad, w, h, lo, hi};
+  if (hoverX !== null) crosshair(c);
+}
+let hoverX = null;
+function crosshair(c){
+  const g = priceGeom; if (!g) return;
+  const i = Math.round(g.s + (hoverX - g.pad.l) / (g.w - g.pad.l - g.pad.r) * (WINDOW - 1));
+  if (i < g.s || i >= g.n){ tip(null); return; }
+  const x = g.X(i);
+  c.strokeStyle = css("--ink-3"); c.lineWidth = 1; c.beginPath(); c.moveTo(x + .5, g.pad.t); c.lineTo(x + .5, g.h - g.pad.b); c.stroke();
+  for (const [v, col] of [[H.v[i], css("--truth")], [H.fair[i], css("--s-sentinel")]]){
+    c.beginPath(); c.arc(x, g.Y(v), 4, 0, 7); c.fillStyle = col; c.strokeStyle = css("--panel"); c.lineWidth = 2; c.stroke(); c.fill();
+  }
+  const r = $("price").getBoundingClientRect();
+  tip(`<b>step ${H.t[i]}</b><br>true value ${fmt(H.v[i], 1)}<br>Sentinel fair ${fmt(H.fair[i], 1)} ` +
+      `(${signed(+(H.fair[i] - H.v[i]).toFixed(1))})<br>quotes ${fmt(H.bid[i])} / ${fmt(H.ask[i])}`, r.left + x, r.top + g.Y(H.v[i]));
+}
+function hoverPrice(){
+  const cv = $("price");
+  cv.addEventListener("mousemove", (e) => { hoverX = e.clientX - cv.getBoundingClientRect().left; drawPrice(); });
+  cv.addEventListener("mouseleave", () => { hoverX = null; tip(null); drawPrice(); });
+}
+function tip(html, x, y){
+  const t = $("tip");
+  if (!html){ t.style.opacity = 0; return; }
+  t.innerHTML = html; t.style.opacity = 1;
+  const bw = t.offsetWidth; t.style.left = (x + 14 + bw > innerWidth ? x - bw - 14 : x + 14) + "px"; t.style.top = (y - 10) + "px";
+}
+
+// ------------------------------------------------------------------ pnl + inventory
+function drawPnl(){
+  const {c, w, h} = ctxFor($("pnl"));
+  const names = Object.keys(H.pnl); const n = H.t.length; if (!n) return;
+  const stride = Math.max(1, Math.floor(n / 500));
+  const all = names.flatMap(a => H.pnl[a]);
+  let lo = Math.min(0, ...all), hi = Math.max(0, ...all); if (hi - lo < 10){ hi += 5; lo -= 5; }
+  const pad = {l:58, r:84, t:8, b:14}, total = session.meta.steps;
+  const X = (i) => pad.l + i / Math.max(1, total - 1) * (w - pad.l - pad.r);
+  const Y = (v) => pad.t + (hi - v) / (hi - lo) * (h - pad.t - pad.b);
+  grid(c, w, pad, lo, hi, Y);
+  c.strokeStyle = css("--ink-3"); c.beginPath(); c.moveTo(pad.l, Math.round(Y(0)) + .5); c.lineTo(w - pad.r, Math.round(Y(0)) + .5); c.stroke();
+  const order = names.filter(a => a !== "sentinel").concat(names.includes("sentinel") ? ["sentinel"] : []);
+  const labels = [];
+  for (const a of order){
+    const xs = [], ys = [];
+    for (let i = 0; i < n; i += stride){ xs.push(X(i)); ys.push(Y(H.pnl[a][i])); }
+    xs.push(X(n - 1)); ys.push(Y(H.pnl[a][n - 1]));
+    polyline(c, xs, ys, css(`--s-${a}`), a === "sentinel" ? 2.2 : 1.5);
+    labels.push({a, y: Y(H.pnl[a][n - 1]), x: X(n - 1), v: H.pnl[a][n - 1]});
+  }
+  // direct labels, nudged apart
+  labels.sort((p, q) => p.y - q.y);
+  for (let i = 1; i < labels.length; i++) if (labels[i].y - labels[i - 1].y < 12) labels[i].y = labels[i - 1].y + 12;
+  c.textAlign = "left";
+  for (const L of labels){ c.fillStyle = css("--ink-2"); c.fillText(`${LABEL[L.a].split("-")[0]} ${signed(Math.round(L.v))}`, L.x + 6, L.y + 3.5); }
+}
+function drawInv(){
+  const {c, w, h} = ctxFor($("inv"));
+  const n = H.pos.length; if (!n) return;
+  const M = session.meta.max_position, S = session.meta.soft_position, total = session.meta.steps;
+  const pad = {l:40, r:12, t:8, b:14};
+  const X = (i) => pad.l + i / Math.max(1, total - 1) * (w - pad.l - pad.r);
+  const Y = (v) => pad.t + (M * 1.1 - v) / (M * 2.2) * (h - pad.t - pad.b);
+  grid(c, w, pad, -M * 1.1, M * 1.1, Y);
+  for (const [v, dash] of [[M, [5, 4]], [-M, [5, 4]], [S, [1, 4]], [-S, [1, 4]]]){
+    c.strokeStyle = css("--ink-3"); c.setLineDash(dash); c.beginPath(); c.moveTo(pad.l, Y(v)); c.lineTo(w - pad.r, Y(v)); c.stroke();
+  }
+  c.setLineDash([]);
+  const stride = Math.max(1, Math.floor(n / 600)), xs = [], ys = [];
+  for (let i = 0; i < n; i += stride){ xs.push(X(i)); ys.push(Y(H.pos[i])); }
+  xs.push(X(n - 1)); ys.push(Y(H.pos[n - 1]));
+  c.fillStyle = css("--band"); c.beginPath(); c.moveTo(xs[0], Y(0));
+  for (let i = 0; i < xs.length; i++) c.lineTo(xs[i], ys[i]);
+  c.lineTo(xs.at(-1), Y(0)); c.closePath(); c.fill();
+  polyline(c, xs, ys, css("--s-sentinel"), 2);
+}
+
+// ------------------------------------------------------------------ dom panels
+const OWNER_ORDER = ["sentinel", "avellaneda", "naive", "penny", "spoofer", "background", "other"];
+function buildLegends(){
+  const present = new Set(session.meta.agents);
+  $("pnl-legend").innerHTML = session.meta.agents.map(a => `<span><i style="background:var(--s-${a})"></i>${LABEL[a]}</span>`).join("");
+  $("book-legend").innerHTML = OWNER_ORDER.filter(o => present.has(o) || ["spoofer", "background"].includes(o))
+    .map(o => `<span><i class="sq" style="background:var(--s-${o})"></i>${LABEL[o]}</span>`).join("");
+}
+function bookRows(levels, maxQ, side){
+  const mine = new Set([H.last.bid, H.last.ask]);
+  return levels.map(([p, owners]) => {
+    const tot = Object.values(owners).reduce((x, y) => x + y, 0);
+    const segs = OWNER_ORDER.filter(o => owners[o]).map(o =>
+      `<b style="width:${Math.max(2, owners[o] / maxQ * 100)}%;background:var(--s-${o})" title="${LABEL[o]}: ${owners[o]}"></b>`).join("");
+    return `<div class="brow ${mine.has(p) ? "mine" : ""}"><span class="p">${fmt(p)}</span><div class="bar">${segs}</div><span class="q">${tot}</span></div>`;
+  }).join("");
+}
+function drawBook(){
+  const f = H.last; if (!f) return;
+  const asks = f.book.asks.slice(0, 10), bids = f.book.bids.slice(0, 10);
+  const totals = [...asks, ...bids].map(([, o]) => Object.values(o).reduce((x, y) => x + y, 0));
+  const maxQ = Math.max(12, Math.min(60, Math.max(...totals, 1)));
+  $("asks").innerHTML = bookRows([...asks].reverse(), maxQ, "ask");
+  $("bids").innerHTML = bookRows(bids, maxQ, "bid");
+  const bb = bids.length ? bids[0][0] : null, ba = asks.length ? asks[0][0] : null;
+  $("mid").innerHTML = `<span>spread ${bb !== null && ba !== null ? ba - bb : "–"} ticks</span><span>true value ${fmt(f.v, 1)}</span>`;
+}
+function drawBrain(){
+  const f = H.last; if (!f) return; const b = f.brain;
+  const err = f.fair - f.v;
+  $("b-err").textContent = (err >= 0.005 ? "+" : "") + fmt(err, 2) + " ticks";
+  $("b-sigma").textContent = fmt(b.sigma, 2);
+  $("b-vpin").textContent = fmt(b.vpin, 2);
+  $("b-vpin-m").style.width = Math.min(100, b.vpin * 100) + "%";
+  $("b-beta").textContent = fmt(b.beta, 3);
+  $("b-k").textContent = `${fmt(b.k, 2)} / ${fmt(b.A, 2)}`;
+  $("b-advb").textContent = fmt(b.adv_bid, 2) + " ticks";
+  $("b-adva").textContent = fmt(b.adv_ask, 2) + " ticks";
+  $("b-spread").textContent = (f.bid !== null && f.ask !== null) ? `${f.ask - f.bid} ticks (${f.bid} / ${f.ask})` :
+    (f.bid !== null ? `bid only (${f.bid})` : (f.ask !== null ? `ask only (${f.ask})` : "not quoting"));
+  const j = $("b-jump"); j.textContent = b.defensive ? "active: size halved" : "idle"; j.className = "pill" + (b.defensive ? " on" : "");
+  $("b-lat").textContent = fmt(b.lat_us, 0) + " µs";
+  const modeHtml = `<span class="badge ${b.mode}">${b.mode === "normal" ? "●" : "▲"} ${b.mode.replace("_", " ").toUpperCase()}</span>`;
+  $("b-mode").outerHTML = modeHtml.replace("<span", '<span id="b-mode"');
+  $("k-mode").innerHTML = modeHtml;
+}
+function drawEvents(){
+  const list = H.events.slice(-120).reverse();
+  $("events").innerHTML = list.map(e => `<li class="${e.kind}"><span class="st num">${e.t}</span><span class="dot"></span><span>${e.text}</span></li>`).join("")
+    || '<li><span></span><span></span><span style="color:var(--ink-3)">Press Play. Events appear here.</span></li>';
+}
+function drawBoard(){
+  const f = H.last; if (!f) return;
+  const rows = Object.entries(f.agents).sort((a, b) => b[1].pnl - a[1].pnl);
+  $("lb").innerHTML = rows.map(([a, s]) => `<tr><td><i style="background:var(--s-${a})"></i>${LABEL[a]}${a === "sentinel" ? " <span style='color:var(--ink-3)'>(ours)</span>" : ""}</td>` +
+    `<td>${signed(Math.round(s.pnl))}</td><td>${s.pos}</td></tr>`).join("");
+  $("k-step").textContent = `${fmt(f.t + 1)} / ${fmt(session.meta.steps)}`;
+  $("k-pnl").textContent = signed(Math.round(f.agents.sentinel.pnl));
+  $("k-pos").textContent = f.agents.sentinel.pos;
+}
+function render(){
+  if (!H || !H.last) return;
+  drawPrice(); drawPnl(); drawInv(); drawBook(); drawBrain(); drawEvents(); drawBoard();
+}
+init();
+</script>
+</body>
+</html>

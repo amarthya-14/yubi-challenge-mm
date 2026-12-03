@@ -1,6 +1,6 @@
 IMAGE ?= yubi-challenge-mm
 
-.PHONY: run build test bench quick local-test local-run serve clean
+.PHONY: run build test bench quick ui local-ui local-test local-run serve clean
 
 run: build ## ONE COMMAND: build image, run test suite + held-out benchmark, write results/
 	@mkdir -p results
@@ -18,6 +18,12 @@ bench: build ## benchmark only, in the container
 
 quick: build ## ~10s smoke benchmark
 	docker run --rm $(IMAGE) bench --seeds 3 --random 6 --steps 1000
+
+ui: build ## live dashboard -> http://localhost:8000
+	docker run --rm --init -p 127.0.0.1:8000:8000 $(IMAGE) ui --host 0.0.0.0 --port 8000
+
+local-ui: ## live dashboard without Docker (opens a browser tab)
+	uv run --frozen python -m yubimm ui --open
 
 serve: build ## Sentinel as a JSON-lines agent on stdin/stdout
 	docker run --rm -i $(IMAGE) serve

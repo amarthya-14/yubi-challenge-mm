@@ -66,6 +66,21 @@ class OrderBook:
                 break
         return out
 
+    def depth_by_owner(self, side: Side, n: int) -> list[tuple[int, dict[str, int]]]:
+        """Top ``n`` levels with resting quantity broken down by owner (simulator/UI only:
+        a real venue's book is anonymous, and agents never see this)."""
+        prices = self._prices[side]
+        ordered = reversed(prices) if side is Side.BUY else iter(prices)
+        out: list[tuple[int, dict[str, int]]] = []
+        for p in ordered:
+            owners: dict[str, int] = {}
+            for o in self._levels[side][p]:
+                owners[o.owner] = owners.get(o.owner, 0) + o.qty
+            out.append((p, owners))
+            if len(out) >= n:
+                break
+        return out
+
     def orders(self) -> list[RestingOrder]:
         return list(self._index.values())
 

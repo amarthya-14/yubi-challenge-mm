@@ -5,12 +5,12 @@
 **Target Commit Hash:** `5843d271a819dd2d13ae1ebc569c75cb9f8735ee` (code freeze; the next commit only fills in this line)
 
 ## 1. Problem Definition
-A market maker earns the spread from uninformed flow but loses to better-informed traders:
-snipers hitting stale quotes, spoofers bending the book and hidden meta-orders. The goal is to
+A market maker earns the spread from uninformed flow but loses to snipers hitting stale quotes,
+spoofers bending the book and hidden meta-orders. The goal is to
 quote profitably while pricing that toxicity, never breaching risk limits, and generalising to unseen markets.
 
 ## 2. Solution Approach
-1. Each step: a book/tape snapshot comes in and quotes go out through a `Gateway`.
+1. Each step: a snapshot comes in and quotes go out through a `Gateway`.
 2. Estimate fair value, volatility and flow toxicity.
 3. Quote around a risk-adjusted price: tighter when flow is benign, wider when fills get picked off.
 4. A hard risk gate approves every order. Breaching a limit switches to reduce-only.
@@ -20,7 +20,8 @@ training data and can't overfit a simulator. The spread floor is *measured* adve
 separate gate the strategy can't bypass.
 
 ## 3. User Interface
-A CLI (`bench`, `serve`, `replay`), a JSON-lines protocol for any venue, and the `results/report.html` dashboard.
+**Live dashboard** (`make ui`): pick a market, rivals and defences, then watch true value against Sentinel's beliefs, its quotes, the owner-labelled
+book, PnL and risk gate step by step. Switching a defence off on the same seed shows its value. Also a CLI and `results/report.html`.
 
 ## 4. System Architecture & Technical Approach
 - **Fair value:** microprice from the external book, with size clipped at the rolling **median** top-of-book
@@ -30,7 +31,7 @@ A CLI (`bench`, `serve`, `replay`), a JSON-lines protocol for any venue, and the
 - **Adverse selection:** per-side 10-step markouts of our fills. Following Glosten–Milgrom, each half-spread is at least
   `cost + edge`. Against competitors the agent joins or improves the best quote, but never past that floor.
 - **Toxicity:** VPIN imbalance widens spreads and cuts size, and a jump detector halves size.
-- **Engine:** price-time book (`dict[price→deque]` + bisect levels) with an exact integer ledger. Estimators are O(1) per step.
+- **Engine:** price-time book (`dict[price→deque]` + bisect levels), exact integer ledger, O(1)-per-step estimators.
 
 ## 5. Invariants, Concurrency & Edge Conditions
 - **I1 worst-case inventory:** `pos + Σopen_bids ≤ max` and `pos − Σopen_asks ≥ −max` hold after every accepted
@@ -39,8 +40,8 @@ A CLI (`bench`, `serve`, `replay`), a JSON-lines protocol for any venue, and the
 - **I3:** drawdown triggers reduce-only for a cooldown, and the loss limit triggers permanent wind-down.
 - **Exchange:** never crossed, zero double fills, cancelled orders never trade, cash and inventory zero-sum including fees.
 
-These are proven by Hypothesis property tests and re-checked on every benchmark session. Edge cases covered: empty and one-sided books,
-dead markets, the tick floor, flash crashes, omniscient snipers, rate-limited cancels and determinism.
+These are proven by Hypothesis property tests and re-checked on every benchmark session. Edge cases: one-sided or empty books, dead markets,
+the tick floor, flash crashes, omniscient snipers, rate-limited cancels.
 
 ## 6. Empirical Benchmarks
 Held-out seeds 1000–1011, 7 scenarios plus 24 randomised markets, 2,000 steps, 540 sessions,
@@ -58,7 +59,7 @@ in benign markets the penny-jumper out-earns Sentinel by stepping in front of it
 (trending −7,563 against Sentinel's +6,519). Sentinel's floor refuses that race.
 
 ## 7. Trade-Offs & Scalability
-- The explainable model trades some peak PnL for robustness. The median clip and markout floor react slower than raw signals but resist manipulation.
+- The explainable model trades some peak PnL for robustness. The median clip and markout floor are slower but resist manipulation.
 - **At 10× load** the bottlenecks are the single-threaded Python loop with full snapshots, O(n) `deque.remove` on cancels, and the GIL.
   The remediation is incremental L2 diffs, a Rust matching core with O(1) cancel, sharding by symbol across processes, and an async gateway.
 
