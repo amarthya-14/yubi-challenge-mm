@@ -52,8 +52,8 @@ class SentinelParams:
     size_tox: float = 0.6  # size reduction slope with vpin
     jump_sigmas: float = 4.0
     jump_min_ticks: float = 3.0
-    jump_cooldown: int = 20
-    jump_widen: float = 2.0
+    jump_cooldown: int = 10
+    jump_widen: float = 1.0  # after a jump: halve size; widening measured as no help
     soft_frac: float = 0.6  # of max_position: stop adding on that side
     max_skew: float = 15.0  # ticks
     flatten_frac: float = 0.85  # of max_position: cross the spread to cut inventory

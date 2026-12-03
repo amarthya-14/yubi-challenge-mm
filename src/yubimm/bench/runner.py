@@ -18,7 +18,7 @@ from yubimm.agent.risk import RiskLimits
 from yubimm.agent.sentinel import Sentinel
 from yubimm.bench.metrics import SessionMetrics, compute
 from yubimm.sim.arena import run
-from yubimm.sim.scenarios import PRESETS, Scenario, randomized
+from yubimm.sim.scenarios import Scenario, randomized
 
 AGENTS = ("sentinel", "avellaneda", "naive", "penny")
 LIMITS = RiskLimits()
@@ -69,15 +69,15 @@ def _execute(task: Task) -> TaskResult:
     return TaskResult(metrics, ok, crossed, breaches, paths)
 
 
-def build_tasks(seeds: list[int], steps: int, n_random: int, modes: tuple[str, ...],
-                scenario_names: list[str] | None = None) -> list[Task]:
-    names = scenario_names or list(PRESETS)
-    tasks = [Task(PRESETS[n].with_steps(steps), s, m) for n in names for s in seeds for m in modes]
-    # out-of-sample: each randomized market is drawn from its own seed, distinct from tuning seeds
+def build_tasks(scenarios: list[Scenario], seeds: list[int], steps: int, n_random: int,
+                modes: tuple[str, ...], random_offset: int = 50_000) -> list[Task]:
+    tasks = [Task(sc.with_steps(steps), s, m) for sc in scenarios for s in seeds for m in modes]
+    # Out-of-sample: every randomized market draws its parameters from its own seed, from a
+    # range never used while choosing the agent's parameters.
     for i in range(n_random):
-        sc = randomized(np.random.default_rng(10_000 + i), steps)
+        sc = randomized(np.random.default_rng(random_offset + i), steps)
         for m in modes:
-            tasks.append(Task(sc, 20_000 + i, m))
+            tasks.append(Task(sc, random_offset + 10_000 + i, m))
     return tasks
 
 

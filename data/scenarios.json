@@ -1,0 +1,23 @@
+[
+  {
+    "preset": "calm"
+  },
+  {
+    "preset": "volatile"
+  },
+  {
+    "preset": "toxic_flow"
+  },
+  {
+    "preset": "jumps_snipers"
+  },
+  {
+    "preset": "trending"
+  },
+  {
+    "preset": "spoofing"
+  },
+  {
+    "preset": "flash_crash"
+  }
+]
