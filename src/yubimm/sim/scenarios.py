@@ -67,6 +67,15 @@ PRESETS: dict[str, Scenario] = {
     "spoofing": Scenario(name="spoofing", spoof_prob=0.15, spoof_size=120, spoof_hit=8),
     "flash_crash": Scenario(name="flash_crash", scheduled_jumps=((900, -120.0), (960, 60.0)),
                             snipe_prob=0.5, informed_rate=0.3),
+    # stress workloads: scales and structures far outside anything parameters were tuned on
+    "stress_vol_x5": Scenario(name="stress_vol_x5", sigma=3.0, informed_rate=0.5, informed_edge=4.0,
+                              meta_prob=0.01, meta_drift=0.25, meta_rate=1.0, bg_half_spread=8, noise_slip=10),
+    "stress_vol_x15": Scenario(name="stress_vol_x15", sigma=9.0, informed_rate=0.5, informed_edge=10.0,
+                               meta_prob=0.01, meta_drift=0.25, meta_rate=1.0, bg_half_spread=20, noise_slip=30),
+    "stress_big_jumps": Scenario(name="stress_big_jumps", jump_prob=0.01, jump_size=60.0, snipe_prob=0.6),
+    "stress_thin_book": Scenario(name="stress_thin_book", informed_rate=0.5, informed_edge=1.0, meta_prob=0.01,
+                                 meta_drift=0.25, meta_rate=1.0, bg_size=1, bg_levels=2),
+    "stress_empty_book": Scenario(name="stress_empty_book", bg_levels=0, informed_rate=0.3, noise_rate=1.5),
 }
 
 

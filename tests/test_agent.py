@@ -201,10 +201,20 @@ def _view(step, bids, asks, position=0, cash=0, orders=None, tape=None):
                       tape or [], [], orders or [], position, cash)
 
 
-def test_agent_stays_out_of_an_empty_market():
+def test_agent_stays_out_of_an_empty_market_without_reference():
     gw = _RecordingGateway()
     Sentinel().on_step(_view(0, [], []), gw)
     assert gw.placed == []
+
+
+def test_agent_bootstraps_empty_book_from_reference():
+    gw = _RecordingGateway()
+    v = _view(0, [], [])
+    v.reference = 10_000.0
+    Sentinel().on_step(v, gw)
+    sides = {s for s, _, _ in gw.placed}
+    assert sides == {Side.BUY, Side.SELL}
+    assert all(abs(p - 10_000) <= 10 for _, p, _ in gw.placed)
 
 
 def test_agent_quotes_sanely_from_a_one_sided_book():

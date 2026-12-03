@@ -41,8 +41,13 @@ from yubimm.core.types import MarketView, Side
 @dataclass(frozen=True, slots=True)
 class SentinelParams:
     base_size: int = 5
-    gamma: float = 0.02  # CARA risk aversion (chosen on training seeds; see SUBMISSION.md)
-    min_half: float = 0.75  # ticks
+    gamma: float = 0.01  # CARA risk aversion (selected on 24 training seeds incl. stress; see SUBMISSION.md)
+    min_half: float = 0.5  # ticks
+    compete_frac: float = 0.0  # never undercut below this fraction of the GLFT model half-spread
+    widen_rate: float = 0.02  # profit controller: per-step widening while realised edge is significantly < 0
+    widen_max: float = 6.0
+    relax_ratio: float = 0.5  # relax speed relative to widen speed
+    widen_z: float = 3.0  # only widen when realised edge < -widen_z standard errors
     edge: float = 0.25  # extra ticks above measured adverse-selection cost
     micro_clip: int = 15  # lots: hard cap on size counted per side in microprice
     clip_mult: float = 1.0  # adaptive clip = clip_mult * rolling median top-of-book size
@@ -83,6 +88,7 @@ class Sentinel(Agent):
         self._last_micro: float | None = None
         self._defensive_until = -1
         self._quoted_dist: dict[Side, float] = {}
+        self.widen = {Side.BUY: 1.0, Side.SELL: 1.0}
         self.latencies_ns: list[int] = []
         self.diag: dict[str, float] = {}
 
@@ -103,7 +109,7 @@ class Sentinel(Agent):
         clip = max(1, min(p.micro_clip, round(p.clip_mult * self.typical.median)))
         micro = robust_microprice(bids, asks, clip)
         if micro is None:
-            micro = self._fallback_micro(bids, asks)
+            micro = self._fallback_micro(bids, asks, view.reference)
         if micro is None:  # nothing known about price at all: stay out of the market
             if view.my_orders:
                 gw.cancel_all()
@@ -129,6 +135,7 @@ class Sentinel(Agent):
         sigma = self.vol.update(fair)
         vpin = self.tox.update(view.tape)
         self.markout.update(view.step, fair, sigma)
+        self._profit_control()
         if view.step % p.refit_every == 0:
             self.intensity.refit()
 
@@ -147,9 +154,40 @@ class Sentinel(Agent):
                      "adv_bid": self.markout.cost[Side.BUY], "adv_ask": self.markout.cost[Side.SELL]}
 
     # ------------------------------------------------------------------ pieces
-    def _fallback_micro(self, bids, asks) -> float | None:
-        """One-sided or empty book: keep the last fair value, constrained by the side we see."""
-        prev = self.fair
+    def _profit_control(self) -> None:
+        """Integral-style feedback on the real objective. If fills on a side keep losing money
+        h steps later (spread included), widen that side a little every step; relax slowly
+        once they are profitable. This catches the case the cost floor cannot: behind a tighter
+        rival only the toxic flow reaches you, and the further out you quote the more toxic
+        it gets, so "floor = measured cost" chases its own tail."""
+        p = self.p
+        if p.widen_rate <= 0:
+            return
+        mk = self.markout
+        n = mk.n[Side.BUY] + mk.n[Side.SELL]
+        if n < 40:
+            return
+        # one symmetric factor: widening a single side acts as an unintended inventory skew
+        edge = (mk.profit[Side.BUY] * mk.n[Side.BUY] + mk.profit[Side.SELL] * mk.n[Side.SELL]) / n
+        # standard error of an EWMA mean of h-step markouts: per-fill noise ~ sigma*sqrt(h),
+        # effective sample size of an EWMA with weight alpha ~ 2/alpha - 1
+        se = self.vol.sigma * math.sqrt(mk.h) / math.sqrt(2.0 / mk.alpha - 1.0)
+        w = self.widen[Side.BUY]
+        if edge < -p.widen_z * se:
+            w = min(p.widen_max, w * (1 + p.widen_rate))
+        elif edge > 0:
+            w = max(1.0, w * (1 - p.widen_rate * p.relax_ratio))
+        self.widen[Side.BUY] = self.widen[Side.SELL] = w
+
+    def _fallback_micro(self, bids, asks, reference: float | None) -> float | None:
+        """One-sided or empty book: keep the last fair value, constrained by the side we see.
+
+        Before we have any estimate, fall back to the venue's reference price (last trade or
+        opening price). Without this, an agent that waits for a two-sided book would never
+        quote in a market that starts empty, and if every participant waits, no market
+        ever forms.
+        """
+        prev = self.fair if self.fair is not None else reference
         if bids and not asks:
             floor = bids[0].price + 0.5
             return max(prev, floor) if prev is not None else floor + 0.5
@@ -179,14 +217,17 @@ class Sentinel(Agent):
             mult *= p.jump_widen
         # floor: the tightest half-spread that still covers measured adverse selection
         adverse = self.markout.cost if p.use_markout_floor else {Side.BUY: 0.0, Side.SELL: 0.0}
-        floor_half = {s: max(p.min_half, adverse[s] + p.edge) * mult for s in (Side.BUY, Side.SELL)}
-        half = {s: max(terms.half_spread * mult, floor_half[s]) for s in (Side.BUY, Side.SELL)}
+        floor_half = {s: max(p.min_half, adverse[s] + p.edge) * mult * self.widen[s] for s in (Side.BUY, Side.SELL)}
+        half = {s: max(terms.half_spread * mult * self.widen[s], floor_half[s]) for s in (Side.BUY, Side.SELL)}
         size = max(1, round(p.base_size * max(0.2, 1.0 - p.size_tox * vpin) * (0.5 if defensive else 1.0)))
 
         bid_px = math.floor(r - half[Side.BUY])
         ask_px = math.ceil(r + half[Side.SELL])
         if p.compete:
-            bid_px, ask_px = self._compete(bid_px, ask_px, r, floor_half, bids, asks)
+            # undercutting rivals is allowed down to the break-even floor, and never below a
+            # fraction of the model's own optimal spread (stops being dragged by stale rivals)
+            comp_floor = {s: max(floor_half[s], p.compete_frac * half[s]) for s in (Side.BUY, Side.SELL)}
+            bid_px, ask_px = self._compete(bid_px, ask_px, r, comp_floor, bids, asks)
         # never cross the external book (post-only would be rejected anyway)
         if asks:
             bid_px = min(bid_px, asks[0].price - 1)

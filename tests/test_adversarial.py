@@ -83,3 +83,14 @@ def test_kill_switch_engages_under_relentless_adverse_selection():
         # after the gate trips, losses come only from the open inventory (<= max_position)
         worst_inventory_move = 30 * (np.max(r.value) - np.min(r.value))
         assert tr.pnl.min() > -(lim.max_loss + worst_inventory_move)
+
+
+def test_market_that_starts_empty_still_forms():
+    """No resting liquidity at all: Sentinel must bootstrap from the venue reference price
+    and become the market, instead of waiting forever for a book that never appears."""
+    sc = Scenario(steps=800, bg_levels=0, noise_rate=1.5, informed_rate=0.1)
+    r = run(sc, 11, [Sentinel()])
+    tr = r.agents["sentinel"]
+    assert tr.two_sided.mean() > 0.9
+    assert len(tr.fills) > 100
+    assert tr.pnl[-1] > 0

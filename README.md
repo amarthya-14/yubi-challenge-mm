@@ -14,16 +14,18 @@ make run
 ```
 
 This builds the image (base image pinned by digest, every dependency pinned by version **and**
-hash), runs the 51-test suite, then runs the held-out benchmark: 540 exchange sessions across
-7 named scenarios × 12 held-out seeds + 24 randomised out-of-sample markets. It takes about 1 min
-on a laptop (limit: 3 min), prints the results and writes `results/summary.md`,
-`results/report.html` (dashboard) and `results/metrics.json`.
+hash), runs the 54-test suite, then runs the held-out head-to-head benchmark: 13 markets (8 regular +
+5 stress) × 8 held-out seeds + 16 randomised out-of-sample markets. It prints the results and writes
+`results/summary.md`, `results/report.html` (charts) and `results/metrics.json`. Measured run time,
+excluding the image build: **~16 s on 8 cores, 51 s on 2 CPUs, 1 min 40 s on 1 CPU** (limit: 3 min).
+It builds and passes on both `linux/arm64` and `linux/amd64`.
 
 Without `make`: `docker build -t yubi-challenge-mm . && docker run --rm -v "$PWD/results:/app/results" yubi-challenge-mm`
 
 | Command | What it does |
 |---|---|
 | `make run` | build, then tests, then benchmark (the evaluation run) |
+| `make bench-full` | the full benchmark quoted in SUBMISSION.md: arena + solo, 12 seeds, 24 random markets |
 | `make ui` | **live dashboard** at http://localhost:8000 (see below) |
 | `make test` | test suite only (in Docker) |
 | `make quick` | ~10 s smoke benchmark |
@@ -57,20 +59,22 @@ shows exactly what that defence is worth**. The risk gate is locked on, because 
 The server uses only the Python standard library (no extra dependencies), and the browser pulls frames
 at its own pace. A test checks that what the dashboard shows is bit-identical to what the benchmark scores.
 
-## Headline results (held-out seeds, from `make run`)
+## Headline results (held-out seeds, from `make bench-full`)
 
-| Head-to-head arena | Mean PnL | % sessions profitable | Max drawdown | Max abs position |
+13 markets including 5 stress workloads, 12 held-out seeds + 24 randomised markets, 840 sessions.
+
+| Head-to-head arena | Mean PnL | % sessions profitable | Sentinel − baseline (95% CI) | Max abs position |
 |---|---:|---:|---:|---:|
-| **Sentinel** | **1,675** | **81%** | 506 | 33 / 60 |
-| Avellaneda-Stoikov | -178 | 31% | 324 | 23 / 60 |
-| Penny-jumper | -340 | 62% | 2,148 | 60 / 60 |
-| Naive fixed spread | -4,667 | 40% | 6,384 | 60 / 60 |
+| **Sentinel** | **1,020** | **58%** | – | 40 / 60 |
+| Avellaneda-Stoikov | -288 | 33% | +1,308 [+789, +1,868] | 23 / 60 |
+| Penny-jumper | -3,677 | 45% | +4,697 [+3,388, +6,117] | 60 / 60 |
+| Naive fixed spread | -7,838 | 29% | +8,858 [+6,931, +11,018] | 60 / 60 |
 
-Sentinel beats every baseline with 95% paired-bootstrap confidence intervals that exclude zero,
-in both head-to-head and solo modes. Every session had **0** crossed-book steps, **0** position-limit
-breaches, and exact cash and inventory conservation. Decision latency is 29 µs p50 and about 250 µs p99.
+Head-to-head, Sentinel beats every baseline with 95% paired-bootstrap confidence intervals that exclude zero.
+Every session had **0** crossed-book steps, **0** position-limit breaches, and exact cash and inventory
+conservation. Decision latency is about 30 µs p50.
 The full tables are in [`results/summary.md`](results/summary.md) after a run. Where Sentinel loses
-(benign markets, against a penny-jumper) is covered in [SUBMISSION.md](SUBMISSION.md).
+(benign markets against a penny-jumper; extreme volatility, where every agent loses) is covered in [SUBMISSION.md](SUBMISSION.md).
 
 ## Architecture and execution flow
 
@@ -136,7 +140,7 @@ docs/AI_AUDIT_LOG.md     AI assistance log with real defects found and fixed
 
 ## Tests
 
-`make test` runs 51 tests in about 10 s:
+`make test` runs 54 tests in about 10 s:
 
 - **Exchange invariants (Hypothesis, 300 random order streams):** the book is never crossed,
   there are zero double fills, no order fills beyond its size, cancelled orders never trade, cash and
@@ -149,4 +153,5 @@ docs/AI_AUDIT_LOG.md     AI assistance log with real defects found and fixed
   kill switch caps losses against an omniscient sniper, and it handles dead markets and prices near the tick floor.
 - **Regression tests** for the defects listed in `docs/AI_AUDIT_LOG.md`.
 - **Determinism:** the same seed gives an identical session, and adding an agent doesn't change exogenous flow.
+- **Empty market:** with no resting liquidity, Sentinel bootstraps from the reference price and makes the market.
 - **Dashboard API:** input validation, frame consistency, and parity with the batch benchmark.

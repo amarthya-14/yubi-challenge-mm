@@ -108,6 +108,8 @@ def to_markdown(s: Summary) -> str:
                f"wall time {e['wall_s']:.1f}s.")
     out.append("")
     for mode in ("arena", "solo"):
+        if not any(m == mode for m, _ in s.rows):
+            continue
         title = "Head-to-head arena (all agents in one book)" if mode == "arena" else "Solo (each agent alone, same market)"
         out += [f"## {title}", "",
                 "| Agent | Mean PnL | Median | 5th pct | % profitable | Sharpe/session | Max DD | Adverse/lot | Max abs pos | Uptime | p50 / p99 latency (us) |",

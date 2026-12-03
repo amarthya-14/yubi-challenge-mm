@@ -19,5 +19,20 @@
   },
   {
     "preset": "flash_crash"
+  },
+  {
+    "preset": "stress_vol_x5"
+  },
+  {
+    "preset": "stress_vol_x15"
+  },
+  {
+    "preset": "stress_big_jumps"
+  },
+  {
+    "preset": "stress_thin_book"
+  },
+  {
+    "preset": "stress_empty_book"
   }
 ]

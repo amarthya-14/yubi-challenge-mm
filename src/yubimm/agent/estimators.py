@@ -177,6 +177,7 @@ class _Pending:
     side: Side  # our side
     qty: int
     fair_at_fill: float
+    price: int
 
 
 class MarkoutTracker:
@@ -195,6 +196,8 @@ class MarkoutTracker:
         self.clip_sigmas = clip_sigmas
         self.idle_decay = idle_decay
         self.cost = {Side.BUY: 0.0, Side.SELL: 0.0}
+        # realised edge per lot after h steps, spread included: side * (fair_{t+h} - price)
+        self.profit = {Side.BUY: 0.0, Side.SELL: 0.0}
         self.n = {Side.BUY: 0, Side.SELL: 0}
         self._pending: deque[_Pending] = deque(maxlen=max_pending)
 
@@ -206,7 +209,7 @@ class MarkoutTracker:
                 side = f.aggressor
             else:
                 continue
-            self._pending.append(_Pending(f.step, side, f.qty, fair))
+            self._pending.append(_Pending(f.step, side, f.qty, fair, f.price))
 
     def update(self, step: int, fair: float, sigma: float) -> None:
         """Mature fills older than the horizon; otherwise relax the estimate toward zero.
@@ -225,6 +228,8 @@ class MarkoutTracker:
             # qty-weighted EWMA: apply the update once per lot (bounded)
             w = 1.0 - (1.0 - self.alpha) ** min(p.qty, 50)
             self.cost[p.side] = ewma(self.cost[p.side], adverse, w)
+            profit = max(-cap, min(cap, int(p.side) * (fair - p.price)))
+            self.profit[p.side] = ewma(self.profit[p.side], profit, w)
             self.n[p.side] += p.qty
             matured.add(p.side)
         for side in (Side.BUY, Side.SELL):

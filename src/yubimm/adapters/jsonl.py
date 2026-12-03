@@ -13,7 +13,8 @@ Inbound, one per decision point::
      "trades": [{"price": 10003, "qty": 2, "aggressor": "buy"}],
      "fills": [{"fill_id": 9, "price": 10001, "qty": 1, "side": "buy", "role": "maker"}],
      "orders": [{"oid": 55, "side": "buy", "price": 10001, "qty": 4}],
-     "position": 3, "cash": -30003}
+     "position": 3, "cash": -30003,
+     "reference_price": 10002}                      # optional: last trade / opening price
 
 Outbound, zero or more per snapshot, then ``{"action": "done", "step": 17}``::
 
@@ -60,7 +61,15 @@ def parse_snapshot(msg: dict, me: str) -> MarketView:
                    for o in msg.get("orders", [])],
         position=int(msg.get("position", 0)),
         cash=int(msg.get("cash", 0)),
+        reference=_reference(msg),
     )
+
+
+def _reference(msg: dict) -> float | None:
+    for key in ("reference_price", "last_price", "reference"):
+        if msg.get(key) is not None:
+            return float(msg[key])
+    return None
 
 
 class JsonlGateway:

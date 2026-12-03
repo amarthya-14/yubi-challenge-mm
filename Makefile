@@ -1,6 +1,6 @@
 IMAGE ?= yubi-challenge-mm
 
-.PHONY: run build test bench quick ui local-ui local-test local-run serve clean
+.PHONY: run build test bench bench-full quick ui local-ui local-test local-run serve clean
 
 run: build ## ONE COMMAND: build image, run test suite + held-out benchmark, write results/
 	@mkdir -p results
@@ -15,6 +15,10 @@ test: build ## test suite only, in the container
 bench: build ## benchmark only, in the container
 	@mkdir -p results
 	docker run --rm -v "$(CURDIR)/results:/app/results" $(IMAGE) bench
+
+bench-full: build ## full held-out benchmark quoted in SUBMISSION.md: arena + solo, 12 seeds, 24 random (~30s on 8 cores)
+	@mkdir -p results
+	docker run --rm -v "$(CURDIR)/results:/app/results" $(IMAGE) bench --seeds 12 --random 24 --modes arena,solo
 
 quick: build ## ~10s smoke benchmark
 	docker run --rm $(IMAGE) bench --seeds 3 --random 6 --steps 1000

@@ -72,7 +72,7 @@ class Arena:
         (r_val, r_noise, r_inf, r_snipe, r_meta, r_spoof, r_bg, self._r_order) = (
             np.random.default_rng(s) for s in ss.spawn(8)
         )
-        self.ex = ex = Exchange(rules)
+        self.ex = ex = Exchange(rules, opening_price=scenario.v0)
         self.value = ValueProcess(scenario, r_val)
         self.noise, self.informed = NoiseTraders(scenario, r_noise), Informed(scenario, r_inf)
         self.sniper, self.meta = Sniper(scenario, r_snipe), MetaTrader(scenario, r_meta)

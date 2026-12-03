@@ -27,8 +27,9 @@ EXCHANGE = "__exchange__"
 
 
 class Exchange:
-    def __init__(self, rules: ExchangeRules | None = None) -> None:
+    def __init__(self, rules: ExchangeRules | None = None, opening_price: float | None = None) -> None:
         self.rules = rules or ExchangeRules()
+        self.opening_price = opening_price  # published reference before the first trade
         self.book = OrderBook()
         self.accounts: dict[str, Account] = defaultdict(Account)
         self.step = 0
@@ -178,6 +179,7 @@ class Exchange:
             my_orders=self.open_orders(owner),
             position=acc.position,
             cash=acc.cash,
+            reference=float(self.tape[-1].price) if self.tape else self.opening_price,
         )
 
     def mid(self) -> float | None:

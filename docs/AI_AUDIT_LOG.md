@@ -55,7 +55,29 @@ sweepers, and they cannot be told apart from noise on an anonymous tape.
 **Fix.** Removed entirely instead of tuning thresholds until it looked good on this
 simulator, which would be exactly the over-fitting the challenge disqualifies.
 
-## 4. Jump-inflated volatility (modelling weakness, partially effective)
+## 4. Per-side profit controller caused an accidental inventory skew (logic flaw)
+
+**What the AI generated.** A feedback controller that widened the bid or ask *independently* whenever
+that side's realised per-fill edge was negative.
+
+**Result on training seeds.** Drawdown ×5 (372 → 2,058) and Sharpe 6.4 → 0.8. **Diagnosis:** widening one side
+only is economically the same as moving the reservation price, so the agent kept trading in one direction and
+built inventory. The controller also reacted to noise, because 10-step markouts are very noisy.
+
+**Fix.** A single symmetric widening factor driven by the qty-weighted edge of both sides, which fires only when the
+edge is below zero by more than 3 standard errors (`σ·√h / √n_eff`). In normal markets it then almost never fires,
+and in stress markets it does.
+
+## 5. Parameters chosen from too few seeds (methodology flaw)
+
+The AI compared candidate parameter sets on 6 seeds and concluded that an aggressive configuration was
+profitable in every stress market. On 24 training seeds, part of that was noise: the extreme-volatility case
+was negative. **Fix:** selection now uses 24 training seeds across all 13 markets, and the held-out seeds
+(1000+) and randomised draws (50,000+) were used only for the final report. The same stress work exposed a real
+bug: in a market that starts with an empty book, Sentinel waited forever for a price. It now bootstraps from
+the venue's reference price (`test_market_that_starts_empty_still_forms`).
+
+## 6. Jump-inflated volatility (modelling weakness, partially effective)
 
 The first version used a plain EWMA of squared mid changes. A single 15-tick jump inflated σ,
 and with it the GLFT spread, for around 20 steps. The AI's first hypothesis was that this caused

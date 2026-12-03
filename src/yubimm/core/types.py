@@ -82,6 +82,7 @@ class MarketView:
     my_orders: list[OwnOrder]
     position: int
     cash: int  # in tick*lot units
+    reference: float | None = None  # venue reference price: last trade, else opening price
 
     @property
     def best_bid(self) -> int | None:

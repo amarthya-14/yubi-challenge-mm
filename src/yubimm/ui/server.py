@@ -41,6 +41,11 @@ SCENARIO_NOTES = {
     "trending": "Long hidden meta-orders create persistent trends.",
     "spoofing": "A spoofer posts huge fake orders to bend the microprice.",
     "flash_crash": "A -120 tick crash at step 900, partial rebound at 960.",
+    "stress_vol_x5": "Stress: 5x the volatility, with toxic flow.",
+    "stress_vol_x15": "Stress: 15x the volatility. Almost everyone loses money here.",
+    "stress_big_jumps": "Stress: 60-tick jumps with snipers.",
+    "stress_thin_book": "Stress: almost no background liquidity, toxic flow.",
+    "stress_empty_book": "Stress: the book starts empty. Someone has to make the market.",
     "randomized": "Every market parameter drawn at random (out-of-sample).",
 }
 OPPONENTS = {"avellaneda": "Avellaneda-Stoikov", "naive": "Naive fixed-spread", "penny": "Penny-jumper"}
