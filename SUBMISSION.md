@@ -2,7 +2,7 @@
 **Candidate Name:** Jonnalagadda Sai Amarthya
 **Institution & Roll Identifier:** VIT-AP University | 23BCE20299
 **GitHub Repository Link:** https://github.com/amarthya-14/yubi-challenge-mm
-**Target Commit Hash:** `COMMIT_SHA`
+**Target Commit Hash:** `5843d271a819dd2d13ae1ebc569c75cb9f8735ee` (code freeze; the next commit only fills in this line)
 
 ## 1. Problem Definition
 A market maker earns the spread from uninformed flow but loses to better-informed traders:
