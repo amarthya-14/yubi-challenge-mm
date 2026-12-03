@@ -27,6 +27,7 @@ from yubimm.agent.estimators import (
     IntensityEstimator,
     MarkoutTracker,
     ToxicityMeter,
+    TypicalSize,
     VolEstimator,
     external_levels,
     robust_microprice,
@@ -43,7 +44,8 @@ class SentinelParams:
     gamma: float = 0.05  # CARA risk aversion
     min_half: float = 1.0  # ticks
     edge: float = 0.5  # extra ticks above measured adverse-selection cost
-    micro_clip: int = 15  # lots: max size counted per side in microprice
+    micro_clip: int = 15  # lots: hard cap on size counted per side in microprice
+    clip_mult: float = 1.0  # adaptive clip = clip_mult * rolling median top-of-book size
     drift_cap_sigmas: float = 3.0
     vpin_free: float = 0.25  # flow imbalance tolerated before widening
     vpin_widen: float = 2.0  # spread multiplier slope above vpin_free
@@ -73,6 +75,7 @@ class Sentinel(Agent):
         self.tox = ToxicityMeter()
         self.markout = MarkoutTracker()
         self.intensity = IntensityEstimator()
+        self.typical = TypicalSize()
         self.fair: float | None = None
         self._last_micro: float | None = None
         self._defensive_until = -1
@@ -93,7 +96,9 @@ class Sentinel(Agent):
         bids = external_levels(view.bids, view.my_orders, Side.BUY)
         asks = external_levels(view.asks, view.my_orders, Side.SELL)
 
-        micro = robust_microprice(bids, asks, p.micro_clip)
+        self.typical.update(bids, asks)
+        clip = max(1, min(p.micro_clip, round(p.clip_mult * self.typical.median)))
+        micro = robust_microprice(bids, asks, clip)
         if micro is None:
             micro = self._fallback_micro(bids, asks)
         if micro is None:  # nothing known about price at all: stay out of the market

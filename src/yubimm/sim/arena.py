@@ -17,6 +17,7 @@ solo runs on the same seed face the *same* arrivals.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -57,9 +58,11 @@ class RunResult:
     agents: dict[str, AgentTrace]
     conservation_ok: bool
     crossed_steps: int
+    actor_pnl: dict[str, float] = field(default_factory=dict)  # exogenous actors, marked at final V
 
 
-def run(scenario: Scenario, seed: int, agents: list[Agent], rules: ExchangeRules | None = None) -> RunResult:
+def run(scenario: Scenario, seed: int, agents: list[Agent], rules: ExchangeRules | None = None,
+        gateway_factory: Callable[[Exchange, str], SimGateway] = SimGateway) -> RunResult:
     ss = np.random.SeedSequence(seed)
     (r_val, r_noise, r_inf, r_snipe, r_meta, r_spoof, r_bg, r_order) = (
         np.random.default_rng(s) for s in ss.spawn(8)
@@ -69,7 +72,7 @@ def run(scenario: Scenario, seed: int, agents: list[Agent], rules: ExchangeRules
     noise, informed = NoiseTraders(scenario, r_noise), Informed(scenario, r_inf)
     sniper, meta = Sniper(scenario, r_snipe), MetaTrader(scenario, r_meta)
     spoofer, bg = Spoofer(scenario, r_spoof), BackgroundLP(scenario, r_bg)
-    gws = {a.name: SimGateway(ex, a.name) for a in agents}
+    gws = {a.name: gateway_factory(ex, a.name) for a in agents}
     if len(gws) != len(agents):
         raise ValueError("agent names must be unique")
 
@@ -130,4 +133,7 @@ def run(scenario: Scenario, seed: int, agents: list[Agent], rules: ExchangeRules
 
     total_cash = sum(acc.cash for acc in ex.accounts.values())
     total_pos = sum(acc.position for name, acc in ex.accounts.items() if name != EXCHANGE)
-    return RunResult(scenario, seed, vs, traces, total_cash == 0 and total_pos == 0, crossed)
+    final_v = vs[-1] if T else scenario.v0
+    actors = {name: acc.mtm(final_v) for name, acc in ex.accounts.items()
+              if name not in traces and name != EXCHANGE}
+    return RunResult(scenario, seed, vs, traces, total_cash == 0 and total_pos == 0, crossed, actors)

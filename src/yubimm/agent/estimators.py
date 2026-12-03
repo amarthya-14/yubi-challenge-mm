@@ -7,6 +7,7 @@ agent's decision latency does not grow with the length of the session.
 from __future__ import annotations
 
 import math
+from bisect import bisect_left, insort
 from collections import deque
 from dataclasses import dataclass
 
@@ -45,6 +46,38 @@ def robust_microprice(bids: list[BookLevel], asks: list[BookLevel], clip: int) -
     b, a = bids[0], asks[0]
     vb, va = min(b.qty, clip), min(a.qty, clip)
     return (b.price * va + a.price * vb) / (va + vb)
+
+
+class TypicalSize:
+    """Rolling median of displayed top-of-book sizes (external liquidity only).
+
+    Used as the microprice clip. A median has a 50% breakdown point: a spoofer must be
+    present in more than half of all observations to move it, whereas it can drag a mean
+    arbitrarily far with a single huge order. Insertion is O(log n) with ``insort``; the
+    window is fixed, so cost does not grow with session length.
+    """
+
+    def __init__(self, window: int = 256, init: int = 5) -> None:
+        self.window = window
+        self._fifo: deque[int] = deque()
+        self._sorted: list[int] = []
+        self.init = init
+
+    def update(self, bids: list[BookLevel], asks: list[BookLevel]) -> None:
+        for levels in (bids, asks):
+            if levels:
+                q = levels[0].qty
+                self._fifo.append(q)
+                insort(self._sorted, q)
+                if len(self._fifo) > self.window:
+                    old = self._fifo.popleft()
+                    del self._sorted[bisect_left(self._sorted, old)]
+
+    @property
+    def median(self) -> int:
+        if not self._sorted:
+            return self.init
+        return self._sorted[len(self._sorted) // 2]
 
 
 # ---------------------------------------------------------------------------- flow
