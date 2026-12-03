@@ -148,6 +148,10 @@ def to_markdown(s: Summary) -> str:
 
 
 # ---------------------------------------------------------------------------- html
+def _tick(v: float) -> str:
+    return f"{0.0 if abs(v) < 0.5 else v:,.0f}"
+
+
 _COLORS = {"sentinel": "--series-1", "avellaneda": "--series-2", "naive": "--series-3", "penny": "--series-4"}
 
 
@@ -164,7 +168,7 @@ def _bars_svg(s: Summary) -> str:
     for frac in np.linspace(0, 1, 5):
         v = lo + frac * span
         parts.append(f'<line x1="{L}" x2="{W - 10}" y1="{y(v):.1f}" y2="{y(v):.1f}" class="grid"/>'
-                     f'<text x="{L - 8}" y="{y(v) + 4:.1f}" class="tick" text-anchor="end">{v:,.0f}</text>')
+                     f'<text x="{L - 8}" y="{y(v) + 4:.1f}" class="tick" text-anchor="end">{_tick(v)}</text>')
     parts.append(f'<line x1="{L}" x2="{W - 10}" y1="{y(0):.1f}" y2="{y(0):.1f}" class="axis"/>')
     for gi, sc in enumerate(scen):
         gx = L + gi * gw + (gw - len(AGENTS) * (bw + 2)) / 2
@@ -197,7 +201,7 @@ def _lines_svg(curve: dict, title: str) -> str:
     for frac in (0, 0.5, 1):
         v = lo + frac * span
         parts.append(f'<line x1="{L}" x2="{W - R}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" class="grid"/>'
-                     f'<text x="{L - 6}" y="{Y(v) + 4:.1f}" class="tick" text-anchor="end">{v:,.0f}</text>')
+                     f'<text x="{L - 6}" y="{Y(v) + 4:.1f}" class="tick" text-anchor="end">{_tick(v)}</text>')
     for a in reversed(AGENTS):  # ours drawn last, on top
         pts = curve.get(a, [])
         if pts:
@@ -250,7 +254,7 @@ def to_html(s: Summary, md: str) -> str:
         ("vs Avellaneda-Stoikov", f"{comp.mean_diff:+,.0f}" if comp else "n/a",
          f"95% CI [{comp.ci_low:+,.0f}, {comp.ci_high:+,.0f}]" if comp else ""),
         ("Invariant violations", f"{inv['crossed_book_steps'] + inv['position_limit_breaches'] + (0 if inv['conservation_ok'] else 1)}",
-         f"across {inv['sessions']} sessions"),
+         f"across {inv['runs']} exchange sessions"),
     ]
     tiles_html = "".join(f"<div class='tile'><div class='tl'>{html.escape(a)}</div><div class='tv'>{html.escape(b)}</div>"
                          f"<div class='ts'>{html.escape(c)}</div></div>" for a, b, c in tiles)
