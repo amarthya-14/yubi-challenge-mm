@@ -47,7 +47,17 @@ class SentinelParams:
     widen_rate: float = 0.02  # profit controller: per-step widening while realised edge is significantly < 0
     widen_max: float = 6.0
     relax_ratio: float = 0.5  # relax speed relative to widen speed
+    # False: the controller widens our model spread but never stops us matching a rival at the
+    # break-even floor. True re-creates a trap: wider quotes only fill on big adverse moves,
+    # measured edge falls, and the controller widens again until we stop trading at all.
+    widen_floor: bool = False
     widen_z: float = 3.0  # only widen when realised edge < -widen_z standard errors
+    # Glosten-Milgrom style learning from our own fills: each lot an aggressor buys FROM us is
+    # evidence that value is above our price (and vice versa). The accumulated offset decays,
+    # so it only matters while the evidence keeps arriving.
+    fill_kappa: float = 0.3  # ticks of fair-value shift per lot of net aggressor flow against us
+    fill_decay: float = 0.05  # per-step decay of that offset
+    fill_cap_sigmas: float = 6.0  # |offset| <= fill_cap_sigmas * sigma
     edge: float = 0.25  # extra ticks above measured adverse-selection cost
     micro_clip: int = 15  # lots: hard cap on size counted per side in microprice
     clip_mult: float = 1.0  # adaptive clip = clip_mult * rolling median top-of-book size
@@ -89,6 +99,7 @@ class Sentinel(Agent):
         self._defensive_until = -1
         self._quoted_dist: dict[Side, float] = {}
         self.widen = {Side.BUY: 1.0, Side.SELL: 1.0}
+        self.fill_offset = 0.0
         self.latencies_ns: list[int] = []
         self.diag: dict[str, float] = {}
 
@@ -130,7 +141,7 @@ class Sentinel(Agent):
 
         self.flow.update(view.tape, micro)
         drift = self.flow.predicted_drift(p.drift_cap_sigmas * sigma_prev * math.sqrt(self.flow.h)) if p.use_flow else 0.0
-        fair = micro + drift
+        fair = micro + drift + self._fill_learning(view, sigma_prev)
         self.fair = fair
         sigma = self.vol.update(fair)
         vpin = self.tox.update(view.tape)
@@ -154,6 +165,19 @@ class Sentinel(Agent):
                      "adv_bid": self.markout.cost[Side.BUY], "adv_ask": self.markout.cost[Side.SELL]}
 
     # ------------------------------------------------------------------ pieces
+    def _fill_learning(self, view: MarketView, sigma: float) -> float:
+        """Offset from our own fills. Lots bought from us by aggressors push fair value up,
+        lots sold to us push it down. This information is independent of the visible book,
+        which matters when the book is made only of other market makers' guesses."""
+        p = self.p
+        if p.fill_kappa <= 0:
+            return 0.0
+        net = sum(int(f.aggressor) * f.qty for f in view.my_fills if f.maker == self.name)
+        cap = p.fill_cap_sigmas * max(sigma, self.vol.floor)
+        self.fill_offset = (1 - p.fill_decay) * self.fill_offset + p.fill_kappa * net
+        self.fill_offset = max(-cap, min(cap, self.fill_offset))
+        return self.fill_offset
+
     def _profit_control(self) -> None:
         """Integral-style feedback on the real objective. If fills on a side keep losing money
         h steps later (spread included), widen that side a little every step; relax slowly
@@ -217,7 +241,8 @@ class Sentinel(Agent):
             mult *= p.jump_widen
         # floor: the tightest half-spread that still covers measured adverse selection
         adverse = self.markout.cost if p.use_markout_floor else {Side.BUY: 0.0, Side.SELL: 0.0}
-        floor_half = {s: max(p.min_half, adverse[s] + p.edge) * mult * self.widen[s] for s in (Side.BUY, Side.SELL)}
+        wf = self.widen if p.widen_floor else {Side.BUY: 1.0, Side.SELL: 1.0}
+        floor_half = {s: max(p.min_half, adverse[s] + p.edge) * mult * wf[s] for s in (Side.BUY, Side.SELL)}
         half = {s: max(terms.half_spread * mult * self.widen[s], floor_half[s]) for s in (Side.BUY, Side.SELL)}
         size = max(1, round(p.base_size * max(0.2, 1.0 - p.size_tox * vpin) * (0.5 if defensive else 1.0)))
 

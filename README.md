@@ -14,7 +14,7 @@ make run
 ```
 
 This builds the image (base image pinned by digest, every dependency pinned by version **and**
-hash), runs the 54-test suite, then runs the held-out head-to-head benchmark: 13 markets (8 regular +
+hash), runs the 56-test suite, then runs the held-out head-to-head benchmark: 13 markets (8 regular +
 5 stress) × 8 held-out seeds + 16 randomised out-of-sample markets. It prints the results and writes
 `results/summary.md`, `results/report.html` (charts) and `results/metrics.json`. Measured run time,
 excluding the image build: **~16 s on 8 cores, 51 s on 2 CPUs, 1 min 40 s on 1 CPU** (limit: 3 min).
@@ -65,10 +65,10 @@ at its own pace. A test checks that what the dashboard shows is bit-identical to
 
 | Head-to-head arena | Mean PnL | % sessions profitable | Sentinel − baseline (95% CI) | Max abs position |
 |---|---:|---:|---:|---:|
-| **Sentinel** | **1,020** | **58%** | – | 40 / 60 |
-| Avellaneda-Stoikov | -288 | 33% | +1,308 [+789, +1,868] | 23 / 60 |
-| Penny-jumper | -3,677 | 45% | +4,697 [+3,388, +6,117] | 60 / 60 |
-| Naive fixed spread | -7,838 | 29% | +8,858 [+6,931, +11,018] | 60 / 60 |
+| **Sentinel** | **693** | **61%** | – | 38 / 60 |
+| Avellaneda-Stoikov | -387 | 27% | +1,080 [+692, +1,491] | 25 / 60 |
+| Penny-jumper | -4,580 | 42% | +5,274 [+4,014, +6,643] | 60 / 60 |
+| Naive fixed spread | -8,259 | 33% | +8,952 [+7,038, +11,065] | 60 / 60 |
 
 Head-to-head, Sentinel beats every baseline with 95% paired-bootstrap confidence intervals that exclude zero.
 Every session had **0** crossed-book steps, **0** position-limit breaches, and exact cash and inventory
@@ -140,7 +140,7 @@ docs/AI_AUDIT_LOG.md     AI assistance log with real defects found and fixed
 
 ## Tests
 
-`make test` runs 54 tests in about 10 s:
+`make test` runs 56 tests in about 10 s:
 
 - **Exchange invariants (Hypothesis, 300 random order streams):** the book is never crossed,
   there are zero double fills, no order fills beyond its size, cancelled orders never trade, cash and

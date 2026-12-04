@@ -241,3 +241,28 @@ def test_agent_latency_is_bounded():
                             tape=[Trade(t, 101, 2, Side.BUY)]), gw)
     p99 = np.percentile(agent.latencies_ns, 99) / 1e3
     assert p99 < 2_000  # microseconds; typically ~30-60us
+
+
+def test_fill_learning_moves_fair_value_toward_aggressor_flow():
+    """Glosten-Milgrom style: buyers repeatedly lifting our ask means value is higher."""
+    agent, gw = Sentinel(), _RecordingGateway()
+    agent.on_step(_view(0, [(99, 5)], [(101, 5)]), gw)
+    base = agent.fair
+    for t in range(1, 6):
+        v = _view(t, [(99, 5)], [(101, 5)])
+        v.my_fills = [Fill(t, t, 101, 3, Side.BUY, agent.name, "x", 1, 2)]  # aggressor bought from us
+        agent.on_step(v, gw)
+    assert agent.fill_offset > 0 and agent.fair > base
+
+
+def test_controller_widening_does_not_block_matching_a_rival():
+    """Regression (audit log #6): widening must not push us behind a rival whose price still
+    covers our break-even floor, or we only ever receive the most toxic residual flow."""
+    from dataclasses import replace
+    from yubimm.agent.sentinel import SentinelParams
+    agent, gw = Sentinel(params=replace(SentinelParams(), widen_floor=False)), _RecordingGateway()
+    agent.widen = {Side.BUY: 6.0, Side.SELL: 6.0}
+    agent.on_step(_view(0, [(97, 5)], [(103, 5)]), gw)
+    bids = [p for s, p, _ in gw.placed if s is Side.BUY]
+    asks = [p for s, p, _ in gw.placed if s is Side.SELL]
+    assert bids and asks and bids[0] >= 97 and asks[0] <= 103   # still joins/improves the rival

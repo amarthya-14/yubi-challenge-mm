@@ -77,7 +77,26 @@ was negative. **Fix:** selection now uses 24 training seeds across all 13 market
 bug: in a market that starts with an empty book, Sentinel waited forever for a price. It now bootstraps from
 the venue's reference price (`test_market_that_starts_empty_still_forms`).
 
-## 6. Jump-inflated volatility (modelling weakness, partially effective)
+## 6. The profit controller blocked us from competing (logic flaw, found by head-to-head testing)
+
+**What the AI generated.** The profit controller's widening factor multiplied both the model spread *and* the
+competitive floor, i.e. the tightest price at which Sentinel may join or improve a rival.
+
+**How it was found.** Head-to-head runs against independent market-making agents showed Sentinel quoting about twice
+as wide as a rival in volatile markets (half-spread 9.1 against 4.4 ticks), holding the best price only 46% of the
+time against 85%, and losing those markets. Its internal widening averaged 2.5× and often sat at the 6× cap.
+
+**Diagnosis.** A self-reinforcing loop. Once Sentinel is behind a tighter rival, only large adverse moves reach its
+quotes, so realised edge falls, so the controller widens further. The rival's profits showed that quoting tighter was
+profitable in those markets.
+
+**Fix.** The controller still widens the model spread, but no longer the break-even floor used for competing
+(`widen_floor=False`). The same testing also exposed that Sentinel's fair value followed other market makers'
+guesses when no background liquidity existed, so we added Glosten–Milgrom learning from our own fills
+(`fill_kappa`). Both were selected on training seeds only. Tests: `test_controller_widening_does_not_block_matching_a_rival`,
+`test_fill_learning_moves_fair_value_toward_aggressor_flow`.
+
+## 7. Jump-inflated volatility (modelling weakness, partially effective)
 
 The first version used a plain EWMA of squared mid changes. A single 15-tick jump inflated σ,
 and with it the GLFT spread, for around 20 steps. The AI's first hypothesis was that this caused

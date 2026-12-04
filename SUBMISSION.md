@@ -29,7 +29,7 @@ book, PnL and risk gate step by step. Switching a defence off on the same seed s
 - **Adverse selection:** per-side 10-step markouts of our fills. Following Glosten–Milgrom, each half-spread is at least
   `cost + edge`. Against competitors the agent joins or improves the best quote, but never past that floor.
 - **Toxicity:** VPIN widens spreads, a jump detector halves size, and a profit controller widens only when realised edge per fill is
-  significantly negative (>3 standard errors).
+  significantly negative (>3 standard errors). Fair value also learns from our own fills (Glosten–Milgrom).
 - **Engine:** price-time book (`dict[price→deque]` + bisect levels), exact integer ledger, O(1)-per-step estimators.
 
 ## 5. Invariants, Concurrency & Edge Conditions
@@ -48,23 +48,23 @@ randomised, 840 sessions. Parameters were chosen on training seeds 1–24 only.
 
 | Arena (head-to-head) | Mean PnL | Profitable | Sentinel − baseline, 95% CI |
 |---|---:|---:|---:|
-| **Sentinel** | **1,020** | **58%** | – |
-| Avellaneda-Stoikov | −288 | 33% | +1,308 [+789, +1,868] |
-| Penny-jumper | −3,677 | 45% | +4,697 [+3,388, +6,117] |
-| Naive | −7,838 | 29% | +8,858 [+6,931, +11,018] |
+| **Sentinel** | **693** | **61%** | – |
+| Avellaneda-Stoikov | −387 | 27% | +1,080 [+692, +1,491] |
+| Penny-jumper | −4,580 | 42% | +5,274 [+4,014, +6,643] |
+| Naive | −8,259 | 33% | +8,952 [+7,038, +11,065] |
 
 Latency is about 30 µs p50. **Limitation:** in benign markets the penny-jumper out-earns Sentinel, but it collapses under
-informed flow (trending −7,514 against +11,157). In extreme volatility every agent loses, and Sentinel loses −1,614 against A-S's −599.
+informed flow (trending −8,038 against +7,344). In extreme volatility every agent loses, and Sentinel loses −3,613 against A-S's −738.
 
 ## 7. Trade-Offs & Scalability
 - Explainability and robustness over peak PnL. The median clip and markout floor are slower but resist manipulation.
-- **At 10× load** the bottlenecks are the single-threaded Python loop with full snapshots, O(n) `deque.remove` on cancels, and the GIL.
-  The remediation is incremental L2 diffs, a Rust matching core with O(1) cancel, sharding by symbol across processes, and an async gateway.
+- **At 10× load** the bottlenecks are the single-threaded Python loop with full snapshots, O(n) cancels, and the GIL.
+  Remediation: incremental L2 diffs, a Rust matching core with O(1) cancel, sharding by symbol, an async gateway.
 
 ## 8. AI Assistance Audit Log
 **Tool:** Claude Code (Claude Opus 5.5). Details are in `docs/AI_AUDIT_LOG.md`.
-- **Absorbing state:** the AI's markout estimator updated only on fills. One crash fill widened the bid until it never filled
-  again, so it never recovered. Fixed with winsorising and idle decay (PnL 3.3k → 8.2k), with a regression test.
+- **Absorbing state:** the AI's markout estimator updated only on fills, so one crash fill froze the bid forever. Fixed with
+  winsorising and idle decay (PnL 3.3k → 8.2k), with a regression test.
 - **Safety:** the AI's order manager released exposure on *rejected* cancels, which broke I1. Fixed and tested.
-- **Rejected:** the AI's "trade-through bounds" halved Sharpe in testing, so I removed them instead of tuning them.
-- **Method:** the AI picked parameters from 6 seeds. On 24 seeds that was mostly noise, so I reselected.
+- **Rejected:** the AI's "trade-through bounds" halved Sharpe, so I removed them.
+- **Method / trap:** the AI tuned on 6 noisy seeds (reselected on 24), and its profit controller also widened the competitive floor, leaving only toxic flow. Both fixed and tested.
