@@ -106,3 +106,32 @@ inventory vs trading PnL) disproved the hypothesis and led to finding defect #1 
 winsorised estimator was kept because it is the correct estimator for the GLFT diffusion term,
 but it is recorded here as a case where the AI's first diagnosis was wrong and only
 measurement settled the question.
+
+## 8. Stub quotes crashed the agent (robustness flaw, found against an independent rival)
+
+**What the AI generated.** Fair value was the clipped microprice of whatever two-sided book was visible, and
+the one-sided fallback moved fair value to any level a lone quote implied. Nothing bounded how far fair value
+could move in one step, and an exception anywhere in a step propagated out of `on_step`.
+
+**How it was found.** We had a separate agent built from scratch with Google Antigravity, given only the
+JSON-lines wire format (never this code), and ran it against Sentinel through `adapters/jsonl.py`'s format.
+In `stress_empty_book`, seed 1001, with only the two of them in the book, the rival's spread exploded (bid 1,
+ask 294,930). Sentinel's fair value jumped from 9,494 to 147,466 in one step, it quoted around that, the two
+agents fed on each other's quotes, prices passed 10^90 and `VolEstimator.update` raised `OverflowError`. The
+process died. Any tournament opponent could trigger this on purpose with placeholder quotes.
+
+**Fix.** (1) A two-sided book whose spread is wider than max(40 ticks, 30σ) is not priced from: fair value
+keeps its previous level, clamped inside [best bid, best ask]. (2) Fair value moves at most max(150 ticks, 30σ)
+per step, above the 120-tick flash crash, so real jumps still pass in one step. (3) `on_step` catches any
+exception, cancels every quote and re-anchors on the next snapshot (`faults` counter, asserted 0 in tests).
+The clamp-inside-the-spread variant was chosen over plain "keep previous" on training seeds 1–24 only (arena
+mean 945 vs 937; extreme volatility −2,401 vs −2,494). Held-out: arena mean 693 → 724, all invariants hold.
+Tests: `test_stub_quotes_cannot_drag_fair_value` (reproduces the exact `OverflowError` on the old code) and
+`test_agent_never_crashes_on_bad_snapshot`.
+
+**Result against the independent agent** (held-out seeds, empty-book market excluded because our simulator's
+noise traders have no limit price and paid the rival's absurd asks): Sentinel led in the 5-agent arena by
++1,884 per session (95% CI [+592, +2,857]), head-to-head by +1,706 [+1,050, +2,447], and alone in the same
+markets by +6,161 [+4,441, +7,990]. The rival still out-earns Sentinel in calm and spoofing markets, the same
+known weakness as against the penny-jumper.
+

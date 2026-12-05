@@ -94,3 +94,61 @@ def test_market_that_starts_empty_still_forms():
     assert tr.two_sided.mean() > 0.9
     assert len(tr.fills) > 100
     assert tr.pnl[-1] > 0
+
+
+class StubQuoter:
+    """A rival that, in a thin book, leaves placeholder quotes far from value and keeps
+    widening them: bid 1 and an ask at many times the last trade. Its midpoint is not a
+    price. Found by running Sentinel against an independently built agent, where the two
+    dragged each other's quotes up exponentially until Sentinel's maths overflowed."""
+
+    name = "stub"
+
+    def __init__(self) -> None:
+        self.mult = 2.0
+
+    def on_step(self, view, gw) -> None:
+        from yubimm.core.types import Side
+
+        if view.my_orders:
+            gw.cancel_all()
+        ref = view.reference or 10_000
+        self.mult = min(self.mult * 1.05, 1e6)
+        gw.place(Side.BUY, 1, 1)
+        gw.place(Side.SELL, int(ref * self.mult), 1)
+
+
+def test_stub_quotes_cannot_drag_fair_value():
+    for s in SEEDS:
+        sen = Sentinel()
+        r = run(PRESETS["stress_empty_book"].with_steps(800), s, [sen, StubQuoter()])
+        assert sen.faults == 0
+        assert r.conservation_ok
+        v = r.value
+        assert abs(sen.fair - v[-1]) < 200, (s, sen.fair, v[-1])
+        assert np.max(np.abs(r.agents["sentinel"].position)) <= RiskLimits().max_position
+
+
+def test_agent_never_crashes_on_bad_snapshot():
+    """Any exception inside a step must leave the agent flat on quotes, not dead."""
+    from yubimm.core.types import BookLevel, MarketView
+
+    class Gw:
+        def __init__(self):
+            self.cancelled = 0
+
+        def place(self, *a, **k):
+            raise RuntimeError("venue down")
+
+        def cancel(self, oid):
+            return True
+
+        def cancel_all(self):
+            self.cancelled += 1
+            return 1
+
+    sen, gw = Sentinel(), Gw()
+    view = MarketView(step=1, bids=[BookLevel(9999, 5)], asks=[BookLevel(10001, 5)], tape=[], my_fills=[],
+                      my_orders=[], position=0, cash=0, reference=10_000.0)
+    sen.on_step(view, gw)  # must not raise
+    assert sen.faults == 1 and gw.cancelled == 1 and sen.fair is None

@@ -14,7 +14,7 @@ make run
 ```
 
 This builds the image (base image pinned by digest, every dependency pinned by version **and**
-hash), runs the 56-test suite, then runs the held-out head-to-head benchmark: 13 markets (8 regular +
+hash), runs the 57-test suite, then runs the held-out head-to-head benchmark: 13 markets (8 regular +
 5 stress) × 8 held-out seeds + 16 randomised out-of-sample markets. It prints the results and writes
 `results/summary.md`, `results/report.html` (charts) and `results/metrics.json`. Measured run time,
 excluding the image build: **~16 s on 8 cores, 51 s on 2 CPUs, 1 min 40 s on 1 CPU** (limit: 3 min).
@@ -65,14 +65,14 @@ at its own pace. A test checks that what the dashboard shows is bit-identical to
 
 | Head-to-head arena | Mean PnL | % sessions profitable | Sentinel − baseline (95% CI) | Max abs position |
 |---|---:|---:|---:|---:|
-| **Sentinel** | **693** | **61%** | – | 38 / 60 |
-| Avellaneda-Stoikov | -387 | 27% | +1,080 [+692, +1,491] | 25 / 60 |
-| Penny-jumper | -4,580 | 42% | +5,274 [+4,014, +6,643] | 60 / 60 |
-| Naive fixed spread | -8,259 | 33% | +8,952 [+7,038, +11,065] | 60 / 60 |
+| **Sentinel** | **724** | **61%** | – | 38 / 60 |
+| Avellaneda-Stoikov | -391 | 27% | +1,115 [+732, +1,520] | 25 / 60 |
+| Penny-jumper | -4,576 | 42% | +5,299 [+4,040, +6,667] | 60 / 60 |
+| Naive fixed spread | -8,296 | 33% | +9,020 [+7,103, +11,125] | 60 / 60 |
 
 Head-to-head, Sentinel beats every baseline with 95% paired-bootstrap confidence intervals that exclude zero.
 Every session had **0** crossed-book steps, **0** position-limit breaches, and exact cash and inventory
-conservation. Decision latency is about 30 µs p50.
+conservation. Decision latency is about 35 µs p50.
 The full tables are in [`results/summary.md`](results/summary.md) after a run. Where Sentinel loses
 (benign markets against a penny-jumper; extreme volatility, where every agent loses) is covered in [SUBMISSION.md](SUBMISSION.md).
 
@@ -140,7 +140,7 @@ docs/AI_AUDIT_LOG.md     AI assistance log with real defects found and fixed
 
 ## Tests
 
-`make test` runs 56 tests in about 10 s:
+`make test` runs 57 tests in about 10 s:
 
 - **Exchange invariants (Hypothesis, 300 random order streams):** the book is never crossed,
   there are zero double fills, no order fills beyond its size, cancelled orders never trade, cash and

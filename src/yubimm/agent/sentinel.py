@@ -78,6 +78,14 @@ class SentinelParams:
     # ablation switches (benchmark ablations and the live UI); all on in production
     use_flow: bool = True  # Kyle beta * OFI drift in fair value
     use_markout_floor: bool = True  # half-spread >= measured adverse-selection cost + edge
+    # Stub-quote defence. A thin book can hold a rival's placeholder quotes (bid 1 / ask
+    # 999999). Their midpoint is not a price: trusting it let two agents drag each other's
+    # fair value up exponentially until the maths overflowed. A spread wider than this is
+    # treated as no two-sided information, and fair value moves at most max_move per step.
+    max_spread_ticks: float = 40.0
+    max_spread_sigmas: float = 30.0
+    max_move_ticks: float = 150.0  # > the 120-tick flash crash, so real jumps pass in one step
+    max_move_sigmas: float = 30.0
 
 
 class Sentinel(Agent):
@@ -102,12 +110,20 @@ class Sentinel(Agent):
         self.fill_offset = 0.0
         self.latencies_ns: list[int] = []
         self.diag: dict[str, float] = {}
+        self.faults = 0  # steps where _decide raised; must stay 0 (asserted in tests)
 
     # ------------------------------------------------------------------ main loop
     def on_step(self, view: MarketView, gw: Gateway) -> None:
         t0 = time.perf_counter_ns()
         try:
             self._decide(view, gw)
+        except Exception:
+            # Last line of defence: a live agent must never die mid-session. Pull every
+            # quote (the safe state under I1-I3) and re-anchor on the next snapshot.
+            self.faults += 1
+            self.fair = None
+            self._last_micro = None
+            gw.cancel_all()
         finally:
             self.latencies_ns.append(time.perf_counter_ns() - t0)
 
@@ -118,15 +134,21 @@ class Sentinel(Agent):
 
         self.typical.update(bids, asks)
         clip = max(1, min(p.micro_clip, round(p.clip_mult * self.typical.median)))
-        micro = robust_microprice(bids, asks, clip)
+        sigma_prev = self.vol.sigma
+        micro = None
+        if bids and asks and asks[0].price - bids[0].price <= max(p.max_spread_ticks,
+                                                                   p.max_spread_sigmas * sigma_prev):
+            micro = robust_microprice(bids, asks, clip)
         if micro is None:
             micro = self._fallback_micro(bids, asks, view.reference)
-        if micro is None:  # nothing known about price at all: stay out of the market
+        if micro is None or not math.isfinite(micro):  # nothing known about price: stay out
             if view.my_orders:
                 gw.cancel_all()
             return
+        if self.fair is not None:
+            step_cap = max(p.max_move_ticks, p.max_move_sigmas * sigma_prev)
+            micro = max(self.fair - step_cap, min(self.fair + step_cap, micro))
 
-        sigma_prev = self.vol.sigma
         if self._last_micro is not None:
             jump = abs(micro - self._last_micro)
             if jump > max(p.jump_sigmas * sigma_prev, p.jump_min_ticks):
@@ -212,6 +234,9 @@ class Sentinel(Agent):
         ever forms.
         """
         prev = self.fair if self.fair is not None else reference
+        if bids and asks:  # two-sided but too wide to price from: value is still inside it
+            lo, hi = bids[0].price + 0.5, asks[0].price - 0.5
+            return min(max(prev, lo), hi) if prev is not None else None
         if bids and not asks:
             floor = bids[0].price + 0.5
             return max(prev, floor) if prev is not None else floor + 0.5
